@@ -14,6 +14,9 @@ def process_video_ffmpeg(input_file, output_file, mode, top_h=960, bot_h=320):
         # Fallback
         vf = "scale=-2:1280,crop=720:1280:(iw-720)/2:(ih-1280)/2"
         
+    color_grade = "eq=contrast=1.05:saturation=1.15:gamma=1.02:brightness=0.01"
+    vf += f",{color_grade}"
+        
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", input_file,
@@ -46,6 +49,7 @@ def process_video_dynamic_tracking(input_file, output_file):
         "-f", "rawvideo", "-vcodec", "rawvideo",
         "-s", "720x1280", "-pix_fmt", "bgr24", "-r", str(fps),
         "-i", "-",
+        "-vf", "eq=contrast=1.05:saturation=1.15:gamma=1.02:brightness=0.01",
         "-c:v", "libx264", "-preset", "fast", "-crf", "18",
         "-pix_fmt", "yuv420p", temp_cv2
     ]
