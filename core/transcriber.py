@@ -117,7 +117,7 @@ def burn_subtitle(video_file, subtitle_file, output_file, style_str=None):
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", video_file,
         "-vf", f"subtitles='{subtitle_path}':force_style='{style_str}'",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
         "-c:a", "copy",
         output_file
     ]

@@ -18,7 +18,7 @@ def process_video_ffmpeg(input_file, output_file, mode, top_h=960, bot_h=320):
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", input_file,
         "-vf", vf,
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
         "-c:a", "aac", "-b:a", "128k",
         output_file
     ]
@@ -84,7 +84,7 @@ def process_video_dynamic_tracking(input_file, output_file):
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", temp_cv2,
         "-i", input_file,
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
         "-c:a", "aac", "-b:a", "128k",
         "-map", "0:v:0", "-map", "1:a:0?",
         output_file

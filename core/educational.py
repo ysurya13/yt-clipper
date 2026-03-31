@@ -88,7 +88,7 @@ def generate_intro_video(hook_text: str, index: int, language: str = "en") -> st
         "-i", audio_file,
         "-filter_complex", filter_complex,
         "-map", "[v]", "-map", "1:a:0?",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
         "-c:a", "aac", "-b:a", "128k",
         "-t", str(duration + 0.5), # Add half second padding
         intro_no_sub
@@ -141,7 +141,7 @@ def concat_videos(intro_video: str, main_video: str, output_file: str) -> bool:
         "[1:a]aresample=48000,aformat=channel_layouts=stereo[a1]; "
         "[v0][a0][v1][a1]concat=n=2:v=1:a=1[outv][outa]",
         "-map", "[outv]", "-map", "[outa]",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
         "-c:a", "aac", "-b:a", "128k",
         output_file
     ]
