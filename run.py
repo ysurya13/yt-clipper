@@ -26,7 +26,7 @@ def check_dependencies():
         print("FFmpeg not found. Please install FFmpeg (with libass enabled if using subtitles).")
         sys.exit(1)
 
-def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default", use_subtitle=False, whisper_model="tiny", subtitle_language="mixed", add_education_intro=False, hook_language="en"):
+def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default", use_subtitle=False, whisper_model="tiny", subtitle_language="mixed", add_education_intro=False, hook_language="en", video_context=""):
     start_original = item["start"]
     end_original = item["start"] + item["duration"]
 
@@ -53,21 +53,28 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
 
 
     try:
+        if add_education_intro or use_subtitle:
+            print("  Generating subtitle for context and/or overlay...")
+            from core.transcriber import generate_subtitle
+            success, transcribed_text = generate_subtitle(
+                whisper_model, 
+                temp_file, 
+                subtitle_file,
+                subtitle_language
+            )
+            subtitle_generated = success
+
         if add_education_intro:
-            print("  Generating transcript for Educational Intro...")
-            # We generate subtitle here just to get the transcript text
-            success, transcribed_text = generate_subtitle(whisper_model, temp_file, subtitle_file, subtitle_language)
-            if success:
-                subtitle_generated = True
-                from core.educational import generate_educational_hook, generate_intro_video
+            from core.educational import generate_educational_hook, generate_intro_video
+            if subtitle_generated and transcribed_text.strip():
                 print("  Generating educational hook...")
-                hook_text = generate_educational_hook(transcribed_text, language=hook_language)
+                hook_text = generate_educational_hook(transcribed_text, language=hook_language, video_context=video_context)
                 print(f"  Generated hook: '{hook_text}'")
                 
                 print("  Generating intro video...")
                 intro_video = generate_intro_video(hook_text, index, language=hook_language)
             else:
-                print("  Failed to transcribe. Skipping educational intro.")
+                print("  Failed to transcribe or empty transcript. Skipping educational intro.")
 
         if crop_mode == "auto_track":
             print("  Applying Dynamic Face Tracking Crop...")
@@ -78,13 +85,8 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
 
         os.remove(temp_file)
 
-        # If subtitle is successfully generated, it returns a tuple now (success, full_text)
+        # If subtitle is successfully generated, burn it
         if use_subtitle:
-            if not subtitle_generated:
-                print("  Generating subtitle...")
-                success, _ = generate_subtitle(whisper_model, cropped_file, subtitle_file, subtitle_language)
-                subtitle_generated = success
-                
             if subtitle_generated:
                 print("  Burning subtitle to video...")
                 if burn_subtitle(cropped_file, subtitle_file, cropped_file + "_sub.mp4"):
@@ -110,7 +112,7 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
         print(f"✅ Clip {index} successfully generated at {output_file}.")
         try:
             from core.educational import generate_social_media_metadata
-            meta = generate_social_media_metadata(transcribed_text, language=hook_language)
+            meta = generate_social_media_metadata(transcribed_text, language=hook_language, video_context=video_context)
         except Exception as e:
             print(f"Error generating metadata: {e}")
             meta = {"title": f"Clip {index}", "caption": "#shorts"}

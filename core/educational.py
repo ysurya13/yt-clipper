@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-def generate_social_media_metadata(transcript: str, language: str = "en") -> dict:
+def generate_social_media_metadata(transcript: str, language: str = "en", video_context: str = "") -> dict:
     """Generate viral Title and Caption based on the transcript using OpenAI."""
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key or not transcript.strip():
@@ -21,20 +21,20 @@ def generate_social_media_metadata(transcript: str, language: str = "en") -> dic
     if language == "id":
         prompt = (
             "Anda adalah admin media sosial (TikTok, Instagram, YouTube Shorts) yang ahli membuat video viral. "
-            "Baca transkrip video pendek ini lalu buatkan:\n"
-            "1. 'title': Judul sangat menarik bergaya clickbait wajar (Maks 10 kata)\n"
-            "2. 'caption': Caption yang singkat dan memancing interaksi, dilengkapi 3-5 hashtag yang relevan.\n"
+            "Baca konteks video YouTube asli dan transkrip cuplikan pendek ini lalu buatkan:\n"
+            "1. 'title': Judul sangat menarik bergaya clickbait wajar yang relevan (Maks 10 kata)\n"
+            "2. 'caption': Caption yang menarik berdasarkan *video context* dicampur *clip transcript*, lengkapi dengan 3-5 hashtag.\n"
             "Keluarkan respons dalam format JSON dengan kunci 'title' dan 'caption'. Hanya JSON murni.\n\n"
-            f"Transkrip: {transcript}"
+            f"Konteks Video Asli (Judul/Deskripsi):\n{video_context}\n\nTranskrip Cuplikan:\n{transcript}"
         )
     else:
         prompt = (
             "You are an expert Social Media Manager for TikTok, Instagram Reels, and YouTube Shorts. "
-            "Read this short video transcript and generate:\n"
-            "1. 'title': A highly engaging, viral-style title (Max 10 words)\n"
-            "2. 'caption': A short engaging caption to drive comments and engagement, including 3-5 relevant hashtags.\n"
+            "Using the original YouTube video context and this specific short clip transcript, generate:\n"
+            "1. 'title': A highly engaging, viral-style title tightly related to the context (Max 10 words)\n"
+            "2. 'caption': A short engaging caption driving curiosity based on the original video context and clip transcript, including 3-5 relevant hashtags.\n"
             "Output the response in standard JSON format containing keys 'title' and 'caption'. Just the pure JSON.\n\n"
-            f"Transcript: {transcript}"
+            f"Original Video Context:\n{video_context}\n\nClip Transcript:\n{transcript}"
         )
 
     try:
@@ -53,7 +53,7 @@ def generate_social_media_metadata(transcript: str, language: str = "en") -> dic
             "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
         }
 
-def generate_educational_hook(transcript: str, language: str = "en") -> str:
+def generate_educational_hook(transcript: str, language: str = "en", video_context: str = "") -> str:
     """Generate a 1-sentence hook explaining the takeaway in the specified language."""
     api_key = os.getenv("OPENAI_API_KEY")
     fallback_text = "Berikut adalah poin penting dari video ini." if language == "id" else "Here is the key takeaway from this video."
@@ -65,21 +65,22 @@ def generate_educational_hook(transcript: str, language: str = "en") -> str:
     
     if language == "id":
         prompt = (
-            "Anda adalah editor YouTube Shorts viral. Bacalah cuplikan transkrip berikut. "
+            "Anda adalah editor YouTube Shorts viral. Bacalah konteks video YouTube asli dan cuplikan transkrip berikut. "
             "Buat SATU kalimat (maksimal 20 kata) berbahasa Indonesia yang sangat menarik sebagai 'Context Hook'. "
-            "Hook harus menjelaskan poin utama video dan langsung ke intinya. Mulailah dengan sesuatu yang memicu rasa ingin tahu, "
-            "misalnya 'Satu hal yang tidak kamu ketahui tentang...' "
+            "Hook harus sangat terhubung secara emosional atau logis dengan Konteks Video Utama AND Transkrip Cuplikan. "
+            "Mulailah dengan sesuatu yang memicu rasa ingin tahu, misalnya 'Satu rahasia tentang...' "
             "Penting: Jangan sertakan tanda kutip atau narasi tambahan, murni hanya kalimat hook saja.\n\n"
-            f"Transkrip: {transcript}"
+            f"Konteks Video Utama:\n{video_context}\n\nTranskrip Cuplikan:\n{transcript}"
         )
     else:
         prompt = (
             "You are an expert viral YouTube Shorts and TikTok editor. "
-            "Read the following transcript snippet from a video. "
-            "Generate exactly ONE sentence (maximum 20 words) that serves as an engaging 'Educational Context' hook. "
-            "The hook should explain the main takeaway. Start with something punchy, like 'The 1 thing Elon Musk does that you don\\'t'. "
+            "Read the original YouTube video context and the specific clip transcript snippet. "
+            "Generate exactly ONE sentence (maximum 20 words) that serves as an highly-engaging 'Educational Context' hook. "
+            "The hook MUST logically bridge the original Video Context with the specific clip's transcript. "
+            "Start with something punchy, like 'The 1 thing Elon Musk does that you don\\'t'. "
             "Do not include quotes or surrounding text. Just the hook.\n\n"
-            f"Transcript: {transcript}"
+            f"Original Video Context:\n{video_context}\n\nClip Transcript:\n{transcript}"
         )
 
     try:

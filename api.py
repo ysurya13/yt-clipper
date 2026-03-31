@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Dict, List
 
-from core.downloader import extract_video_id, get_duration, get_heatmap_data
+from core.downloader import extract_video_id, get_duration, get_heatmap_data, get_video_context
 from run import proses_satu_clip
 
 app = FastAPI()
@@ -50,6 +50,10 @@ def process_segments_background(task_id: str, req: ProcessRequest):
         total_duration = get_duration(video_id)
         os.makedirs("clips", exist_ok=True)
         
+        # Pre-fetch wide context to inform LLM models on the clip domain
+        tasks[task_id] = {"status": "starting", "message": "Fetching video context for AI module...", "clips": []}
+        video_context = get_video_context(video_id)
+        
         generated_clips = []
         total_clips = len(req.segments)
         
@@ -64,7 +68,7 @@ def process_segments_background(task_id: str, req: ProcessRequest):
             
             result = proses_satu_clip(
                 video_id, item, clip_index, total_duration, 
-                req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language, req.add_education_intro, req.hook_language
+                req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language, req.add_education_intro, req.hook_language, video_context
             )
             
             if isinstance(result, tuple) and result[0]:

@@ -17,6 +17,20 @@ def extract_video_id(url):
             return parsed.path.split("/")[2]
     return None
 
+def get_video_context(video_id):
+    cmd = [sys.executable, "-m", "yt_dlp", "--dump-json", "--no-warnings", "--quiet", "--simulate", "--extractor-args", "youtube:player_client=android", f"https://youtu.be/{video_id}"]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.stdout:
+            data = json.loads(res.stdout.strip())
+            title = data.get("title", "")
+            desc = data.get("description", "")
+            desc = desc[:500] if desc else ""
+            return f"{title}\n\n{desc}"
+    except Exception as e:
+        print(f"Failed to fetch context: {e}")
+    return ""
+
 def get_duration(video_id):
     cmd = [sys.executable, "-m", "yt_dlp", "--get-duration", f"https://youtu.be/{video_id}"]
     try:
