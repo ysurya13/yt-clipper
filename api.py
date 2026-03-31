@@ -41,6 +41,7 @@ class UploadRequest(BaseModel):
     video_path: str
     title: str
     description: str
+    visibility: str = "private"
 
 # In-memory task status storage
 tasks: Dict[str, dict] = {}
@@ -144,7 +145,7 @@ def upload_youtube_endpoint(req: UploadRequest):
     if not tags:
         tags = ["shorts", "viral"]
         
-    success, result = upload_to_youtube(base_file, req.title, req.description, tags=tags)
+    success, result = upload_to_youtube(base_file, req.title, req.description, tags=tags, privacy_status=req.visibility)
     
     if success:
         return {"status": "success", "video_id": result, "link": f"https://youtube.com/shorts/{result}"}

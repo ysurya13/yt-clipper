@@ -21,6 +21,7 @@ function App() {
   const [taskId, setTaskId] = useState(null)
   const [generatedClips, setGeneratedClips] = useState([])
   const [uploadStatus, setUploadStatus] = useState({})
+  const [uploadVisibility, setUploadVisibility] = useState({})
 
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60)
@@ -37,7 +38,8 @@ function App() {
         body: JSON.stringify({
           video_path: vidUrl,
           title: title || 'Awesome Viral Short',
-          description: caption || '#shorts #viral'
+          description: caption || '#shorts #viral',
+          visibility: uploadVisibility[vidUrl] || 'private'
         })
       })
       const data = await response.json()
@@ -378,9 +380,23 @@ function App() {
                             <p style={{ color: '#aaa', margin: 0, whiteSpace: 'pre-wrap', lineHeight: '1.4' }}>{caption}</p>
                           </div>
                         )}
-                        <a href={`http://localhost:8000${vidUrl}`} download className="download-btn-small" style={{ marginTop: 'auto', borderRadius: '0' }}>
+                        <a href={`http://localhost:8000${vidUrl}`} download className="download-btn-small" style={{ marginTop: 'auto', borderRadius: '0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                           <Download size={16} /> Download Video
                         </a>
+                        <select 
+                          value={uploadVisibility[vidUrl] || 'private'}
+                          onChange={(e) => setUploadVisibility(prev => ({...prev, [vidUrl]: e.target.value}))}
+                          disabled={uploadStatus[vidUrl] === 'uploading' || uploadStatus[vidUrl]?.startsWith('http')}
+                          style={{
+                            background: 'rgba(255,255,255,0.05)', color: '#fff', border: 'none', padding: '0.6rem',
+                            borderRadius: '0', outline: 'none', fontSize: '0.9rem', cursor: 'pointer',
+                            textAlign: 'center', appearance: 'auto', borderBottom: '1px solid rgba(255,255,255,0.05)'
+                          }}
+                        >
+                          <option value="private">🔒 Private (Draft)</option>
+                          <option value="unlisted">🔗 Unlisted</option>
+                          <option value="public">🌍 Public (Live!)</option>
+                        </select>
                         <button 
                           onClick={() => handleYoutubeUpload(vidUrl, title, caption)}
                           disabled={uploadStatus[vidUrl] === 'uploading' || uploadStatus[vidUrl]?.startsWith('http')}
