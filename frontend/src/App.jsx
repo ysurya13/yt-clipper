@@ -7,6 +7,7 @@ function App() {
   const [cropMode, setCropMode] = useState('auto_track')
   const [useSubtitle, setUseSubtitle] = useState(false)
   const [addEducationIntro, setAddEducationIntro] = useState(false)
+  const [hookLanguage, setHookLanguage] = useState('en')
   const [subtitleLanguage, setSubtitleLanguage] = useState('mixed')
   const [whisperModel, setWhisperModel] = useState('tiny')
   
@@ -71,7 +72,8 @@ function App() {
           use_subtitle: useSubtitle,
           subtitle_language: subtitleLanguage,
           whisper_model: whisperModel,
-          add_education_intro: addEducationIntro
+          add_education_intro: addEducationIntro,
+          hook_language: hookLanguage
         })
       })
       const data = await res.json()
@@ -183,7 +185,7 @@ function App() {
 
               {/* Add-on Features */}
               <div className="form-group">
-                <label className="toggle-container" style={{ marginBottom: '1rem' }}>
+                <label className="toggle-container" style={{ marginBottom: addEducationIntro ? '1rem' : '1rem' }}>
                   <div className="toggle-text">
                     <Video size={20}/>
                     <span>AI Avatar Educational Hook</span>
@@ -191,6 +193,18 @@ function App() {
                   <input type="checkbox" checked={addEducationIntro} onChange={(e)=>setAddEducationIntro(e.target.checked)} />
                   <span className="slider"></span>
                 </label>
+
+                {addEducationIntro && (
+                  <div className="grid-2 mb-4" style={{ animation: 'fade-in 0.3s' }}>
+                    <div>
+                      <label>Hook Language</label>
+                      <select value={hookLanguage} onChange={(e) => setHookLanguage(e.target.value)} className="input-field" style={{ marginBottom: '1rem' }}>
+                        <option value="en">English</option>
+                        <option value="id">Indonesian</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
 
                 <label className="toggle-container" style={{ marginBottom: useSubtitle ? '1rem' : '0' }}>
                   <div className="toggle-text">

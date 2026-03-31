@@ -35,6 +35,7 @@ class ProcessRequest(BaseModel):
     subtitle_language: str = "mixed"
     whisper_model: str = "tiny"
     add_education_intro: bool = False
+    hook_language: str = "en"
 
 # In-memory task status storage
 tasks: Dict[str, dict] = {}
@@ -63,7 +64,7 @@ def process_segments_background(task_id: str, req: ProcessRequest):
             
             success = proses_satu_clip(
                 video_id, item, clip_index, total_duration, 
-                req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language, req.add_education_intro
+                req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language, req.add_education_intro, req.hook_language
             )
             
             if success:

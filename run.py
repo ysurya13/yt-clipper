@@ -26,7 +26,7 @@ def check_dependencies():
         print("FFmpeg not found. Please install FFmpeg (with libass enabled if using subtitles).")
         sys.exit(1)
 
-def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default", use_subtitle=False, whisper_model="tiny", subtitle_language="mixed", add_education_intro=False):
+def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default", use_subtitle=False, whisper_model="tiny", subtitle_language="mixed", add_education_intro=False, hook_language="en"):
     start_original = item["start"]
     end_original = item["start"] + item["duration"]
 
@@ -61,11 +61,11 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
                 subtitle_generated = True
                 from core.educational import generate_educational_hook, generate_intro_video
                 print("  Generating educational hook...")
-                hook_text = generate_educational_hook(transcribed_text)
+                hook_text = generate_educational_hook(transcribed_text, language=hook_language)
                 print(f"  Generated hook: '{hook_text}'")
                 
                 print("  Generating intro video...")
-                intro_video = generate_intro_video(hook_text, index)
+                intro_video = generate_intro_video(hook_text, index, language=hook_language)
             else:
                 print("  Failed to transcribe. Skipping educational intro.")
 
