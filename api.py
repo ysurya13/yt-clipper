@@ -37,6 +37,11 @@ class ProcessRequest(BaseModel):
     add_education_intro: bool = False
     hook_language: str = "en"
 
+class UploadRequest(BaseModel):
+    video_path: str
+    title: str
+    description: str
+
 # In-memory task status storage
 tasks: Dict[str, dict] = {}
 
@@ -123,6 +128,28 @@ async def get_status(task_id: str):
     if task_id not in tasks:
         raise HTTPException(status_code=404, detail="Task not found")
     return tasks[task_id]
+
+@app.post("/api/upload_youtube")
+def upload_youtube_endpoint(req: UploadRequest):
+    import os
+    from core.youtube_uploader import upload_to_youtube
+    
+    # Map frontend /clips/... path to local filesystem
+    base_file = req.video_path.lstrip('/')
+    if not os.path.exists(base_file):
+        raise HTTPException(status_code=404, detail="Video file not found locally")
+        
+    # Extract tags natively from hashtags in caption
+    tags = [t.strip('#').replace(',', '') for t in req.description.split() if t.startswith('#')]
+    if not tags:
+        tags = ["shorts", "viral"]
+        
+    success, result = upload_to_youtube(base_file, req.title, req.description, tags=tags)
+    
+    if success:
+        return {"status": "success", "video_id": result, "link": f"https://youtube.com/shorts/{result}"}
+    else:
+        raise HTTPException(status_code=500, detail=f"Upload Failed: {result}")
 
 # To serve clips locally
 from fastapi.staticfiles import StaticFiles

@@ -60,3 +60,6 @@ models/
 # Test files
 test.py
 debug_*.py
+
+
+*.json

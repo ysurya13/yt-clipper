@@ -20,12 +20,37 @@ function App() {
   const [selectedIndices, setSelectedIndices] = useState(new Set())
   const [taskId, setTaskId] = useState(null)
   const [generatedClips, setGeneratedClips] = useState([])
+  const [uploadStatus, setUploadStatus] = useState({})
 
-  // Format seconds to mm:ss
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60)
     const s = Math.floor(seconds % 60)
     return `${m}:${s.toString().padStart(2, '0')}`
+  }
+
+  const handleYoutubeUpload = async (vidUrl, title, caption) => {
+    setUploadStatus(prev => ({...prev, [vidUrl]: 'uploading'}))
+    try {
+      const response = await fetch('http://localhost:8000/api/upload_youtube', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video_path: vidUrl,
+          title: title || 'Awesome Viral Short',
+          description: caption || '#shorts #viral'
+        })
+      })
+      const data = await response.json()
+      if(response.ok) {
+        setUploadStatus(prev => ({...prev, [vidUrl]: data.link}))
+      } else {
+        alert("Upload failed: " + data.detail)
+        setUploadStatus(prev => ({...prev, [vidUrl]: 'failed'}))
+      }
+    } catch(err) {
+      alert("Error uploading: " + err)
+      setUploadStatus(prev => ({...prev, [vidUrl]: 'failed'}))
+    }
   }
 
   const handleAnalyze = async (e) => {
@@ -353,9 +378,22 @@ function App() {
                             <p style={{ color: '#aaa', margin: 0, whiteSpace: 'pre-wrap', lineHeight: '1.4' }}>{caption}</p>
                           </div>
                         )}
-                        <a href={`http://localhost:8000${vidUrl}`} download className="download-btn-small" style={{ marginTop: 'auto', borderRadius: '0 0 12px 12px' }}>
+                        <a href={`http://localhost:8000${vidUrl}`} download className="download-btn-small" style={{ marginTop: 'auto', borderRadius: '0' }}>
                           <Download size={16} /> Download Video
                         </a>
+                        <button 
+                          onClick={() => handleYoutubeUpload(vidUrl, title, caption)}
+                          disabled={uploadStatus[vidUrl] === 'uploading' || uploadStatus[vidUrl]?.startsWith('http')}
+                          style={{
+                            background: uploadStatus[vidUrl] === 'failed' ? '#8a2be2' : '#ff0000', 
+                            color: '#fff', border: 'none', padding: '0.75rem', 
+                            display: 'flex', alignItems: 'center', justifyContent: 'center', 
+                            gap: '0.5rem', cursor: 'pointer', borderRadius: '0 0 12px 12px', fontWeight: 'bold'
+                          }}>
+                          {uploadStatus[vidUrl] === 'uploading' ? <><Loader size={16} className="spin-anim" /> Uploading (Takes ~30s)...</> :
+                           uploadStatus[vidUrl]?.startsWith('http') ? <><CheckCircle size={16}/> Live on YouTube</> :
+                           <>🚀 Upload to YouTube Shorts</>}
+                        </button>
                       </div>
                     );
                   })}
