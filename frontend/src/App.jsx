@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle } from 'lucide-react'
+import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download } from 'lucide-react'
 import './index.css'
 
 function App() {
@@ -9,16 +9,55 @@ function App() {
   const [subtitleLanguage, setSubtitleLanguage] = useState('mixed')
   const [whisperModel, setWhisperModel] = useState('tiny')
   
-  const [taskId, setTaskId] = useState(null)
-  const [status, setStatus] = useState(null)
+  // App Phase: 'input', 'analyzing', 'select', 'processing', 'completed', 'error'
+  const [phase, setPhase] = useState('input')
   const [message, setMessage] = useState('')
-  const [videoUrl, setVideoUrl] = useState(null)
+  
+  // Data
+  const [availableSegments, setAvailableSegments] = useState([])
+  const [selectedIndices, setSelectedIndices] = useState(new Set())
+  const [taskId, setTaskId] = useState(null)
+  const [generatedClips, setGeneratedClips] = useState([])
 
-  const handleSubmit = async (e) => {
+  // Format seconds to mm:ss
+  const formatTime = (seconds) => {
+    const m = Math.floor(seconds / 60)
+    const s = Math.floor(seconds % 60)
+    return `${m}:${s.toString().padStart(2, '0')}`
+  }
+
+  const handleAnalyze = async (e) => {
     e.preventDefault()
-    setStatus('starting')
-    setMessage('Waking up the backend...')
-    setVideoUrl(null)
+    setPhase('analyzing')
+    setMessage('Locating high-engagement moments internally (may take 10s)...')
+    
+    try {
+      const res = await fetch('http://localhost:8000/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ link: url })
+      })
+      const data = await res.json()
+      
+      if (!res.ok) throw new Error(data.detail || 'Failed to analyze')
+      
+      setAvailableSegments(data.segments)
+      // Auto-select first 3 segments to be helpful
+      setSelectedIndices(new Set(data.segments.slice(0, 3).map((_, i) => i)))
+      setPhase('select')
+    } catch(err) {
+      console.error(err)
+      setPhase('error')
+      setMessage(err.message || 'Failed to connect to backend server.')
+    }
+  }
+
+  const handleProcess = async () => {
+    setPhase('processing')
+    setMessage('Initializing clipping engines...')
+    setGeneratedClips([])
+    
+    const segmentsToProcess = availableSegments.filter((_, i) => selectedIndices.has(i))
     
     try {
       const res = await fetch('http://localhost:8000/api/process', {
@@ -26,6 +65,7 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           link: url, 
+          segments: segmentsToProcess,
           crop_mode: cropMode, 
           use_subtitle: useSubtitle,
           subtitle_language: subtitleLanguage,
@@ -36,22 +76,38 @@ function App() {
       setTaskId(data.task_id)
     } catch(err) {
       console.error(err)
-      setStatus('error')
-      setMessage('Failed to connect to backend server.')
+      setPhase('error')
+      setMessage('Failed to start processing job.')
     }
+  }
+
+  const toggleSelection = (index) => {
+    const newKeys = new Set(selectedIndices)
+    if (newKeys.has(index)) newKeys.delete(index)
+    else newKeys.add(index)
+    setSelectedIndices(newKeys)
   }
 
   useEffect(() => {
     let interval;
-    if (taskId && status !== 'completed' && status !== 'error') {
+    if (taskId && phase === 'processing') {
       interval = setInterval(async () => {
         try {
           const res = await fetch(`http://localhost:8000/api/status/${taskId}`)
           if (res.ok) {
             const data = await res.json()
-            setStatus(data.status)
-            setMessage(data.message)
-            if (data.video_url) setVideoUrl(`http://localhost:8000${data.video_url}`)
+            if (data.status === 'completed') {
+              setPhase('completed')
+              setGeneratedClips(data.clips || [])
+            } else if (data.status === 'error') {
+              setPhase('error')
+              setMessage(data.message)
+            } else {
+              setMessage(data.message)
+              if (data.clips) {
+                  setGeneratedClips(data.clips)
+              }
+            }
           }
         } catch(err) {
           console.error(err)
@@ -59,28 +115,29 @@ function App() {
       }, 2000)
     }
     return () => clearInterval(interval)
-  }, [taskId, status])
+  }, [taskId, phase])
 
   return (
     <div className="app-container">
       <div className="blob blob-1"></div>
       <div className="blob blob-2"></div>
       
-      <main className="dashboard z-10">
+      <main className="dashboard z-10 w-full" style={{ maxWidth: '1400px' }}>
         <header className="header">
           <div className="logo">
             <Video size={28} className="text-primary" />
             <h1>Clipper <span className="text-primary">AI</span></h1>
           </div>
-          <p className="subtitle">Transform YouTube videos into viral Shorts instantly.</p>
+          <p className="subtitle">Identify viral spikes and auto-frame them perfectly.</p>
         </header>
 
-        <div className="content-grid">
-          {/* Configuration Panel */}
-          <div className="glass-panel col-span-1">
-            <h2 className="panel-title"><Settings size={20}/> Configuration</h2>
-            <form onSubmit={handleSubmit} className="clip-form">
-              
+        <div className="content-grid" style={{ gridTemplateColumns: 'minmax(400px, 1fr) 2fr' }}>
+          
+          {/* Left Panel: Settings */}
+          <div className="glass-panel">
+            <h2 className="panel-title"><Settings size={20}/> Target Engine</h2>
+            
+            <form onSubmit={handleAnalyze} className="clip-form">
               <div className="form-group">
                 <label>YouTube Link</label>
                 <input 
@@ -90,11 +147,13 @@ function App() {
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   className="input-field"
+                  disabled={phase !== 'input' && phase !== 'error'}
                 />
               </div>
 
+              {/* Crop Mechanics */}
               <div className="form-group">
-                <label>Crop Mode</label>
+                <label>Crop Mechanic</label>
                 <div className="grid-2">
                   <label className={`radio-card ${cropMode === 'default' ? 'active' : ''}`}>
                     <input type="radio" value="default" checked={cropMode==='default'} onChange={(e)=>setCropMode(e.target.value)} />
@@ -120,6 +179,7 @@ function App() {
                 </div>
               </div>
 
+              {/* Subtitles */}
               <div className="form-group">
                 <label className="toggle-container" style={{ marginBottom: useSubtitle ? '1rem' : '0' }}>
                   <div className="toggle-text">
@@ -134,26 +194,17 @@ function App() {
                   <div className="grid-2" style={{ animation: 'fade-in 0.3s' }}>
                     <div>
                       <label>Language</label>
-                      <select 
-                        value={subtitleLanguage} 
-                        onChange={(e) => setSubtitleLanguage(e.target.value)} 
-                        className="input-field"
-                      >
-                        <option value="mixed">Mixed (ID/EN) Auto-Detect</option>
-                        <option value="id">Force Indonesian</option>
-                        <option value="en">Force English</option>
+                      <select value={subtitleLanguage} onChange={(e) => setSubtitleLanguage(e.target.value)} className="input-field">
+                        <option value="mixed">Mixed (ID/EN) Auto</option>
+                        <option value="id">Indonesian Only</option>
+                        <option value="en">English Only</option>
                       </select>
                     </div>
                     <div>
                       <label>AI Model</label>
-                      <select 
-                        value={whisperModel} 
-                        onChange={(e) => setWhisperModel(e.target.value)} 
-                        className="input-field"
-                      >
-                        <option value="tiny">Tiny (Fastest)</option>
-                        <option value="base">Base</option>
-                        <option value="small">Small (Good accuracy)</option>
+                      <select value={whisperModel} onChange={(e) => setWhisperModel(e.target.value)} className="input-field">
+                        <option value="tiny">Tiny (Fast)</option>
+                        <option value="small">Small (Good)</option>
                         <option value="medium">Medium</option>
                         <option value="large-v3">Large v3 (Best)</option>
                       </select>
@@ -162,56 +213,119 @@ function App() {
                 )}
               </div>
 
-              <button type="submit" className="generate-btn" disabled={status === 'processing' || status === 'starting'}>
-                {status === 'processing' || status === 'starting' ? (
-                  <><Loader className="spinner" size={20}/> Processing...</>
-                ) : (
-                  <><Play size={20} fill="currentColor"/> Generate Clip</>
-                )}
-              </button>
+              {/* Action Buttons based on Phase */}
+              {phase === 'input' && (
+                <button type="submit" className="generate-btn">
+                  <ChevronRight size={20}/> Scan For Heatmap
+                </button>
+              )}
+              {phase === 'analyzing' && (
+                <button type="button" disabled className="generate-btn">
+                  <Loader className="spinner" size={20}/> Analyzing Source...
+                </button>
+              )}
+              {phase === 'select' && (
+                <button type="button" onClick={handleProcess} className="generate-btn" disabled={selectedIndices.size === 0}>
+                  <Play size={20} fill="currentColor"/> Generate {selectedIndices.size} Clip(s)
+                </button>
+              )}
+              {phase === 'processing' && (
+                <button type="button" disabled className="generate-btn">
+                  <Loader className="spinner" size={20}/> Generating Batch...
+                </button>
+              )}
+              {(phase === 'error' || phase === 'completed') && (
+                <button type="button" onClick={() => { setPhase('input'); setAvailableSegments([]); setGeneratedClips([]); }} className="generate-btn bg-error">
+                  Reset & Start Over
+                </button>
+              )}
             </form>
           </div>
 
-          {/* Result Panel */}
-          <div className="glass-panel preview-panel col-span-1">
-            <h2 className="panel-title">Preview Output</h2>
-            
-            {!status && (
-              <div className="empty-state">
-                <Smartphone size={48} className="empty-icon"/>
-                <p>Your viral clip will appear here</p>
-              </div>
+          {/* Right Panel: Selection & Results */}
+          <div className="glass-panel preview-panel items-start w-full">
+            <h2 className="panel-title w-full m-0">Studio Output</h2>
+
+            {phase === 'input' && (
+                <div className="w-full flex flex-col items-center justify-center p-12 text-center text-muted">
+                    <Smartphone size={64} className="mb-4 opacity-50"/>
+                    <h3>Enter a URL to discover viral moments</h3>
+                </div>
             )}
 
-            {(status === 'starting' || status === 'processing') && (
-              <div className="processing-state">
-                <div className="pulse-ring"></div>
-                <h3 className="status-text">{message}</h3>
-                <p className="status-sub">Please do not close this window</p>
-              </div>
+            {(phase === 'analyzing' || phase === 'processing') && (
+                <div className="w-full flex flex-col items-center justify-center p-12 text-center">
+                    <div className="pulse-ring"></div>
+                    <h3 className="status-text">{message}</h3>
+                </div>
             )}
 
-            {status === 'error' && (
-              <div className="error-state">
-                <XCircle size={48} className="error-icon"/>
-                <h3>Generation Failed</h3>
+            {phase === 'error' && (
+              <div className="w-full flex flex-col items-center justify-center p-12 text-center" style={{ color: 'var(--error)'}}>
+                <XCircle size={64} className="mb-4 opacity-80"/>
+                <h3 className="mb-2">Request Failed</h3>
                 <p>{message}</p>
-                <button className="reset-btn" onClick={() => setStatus(null)}>Try Again</button>
               </div>
             )}
 
-            {status === 'completed' && videoUrl && (
-              <div className="success-state">
-                <div className="success-header">
-                  <CheckCircle size={24} className="success-icon"/>
-                  <h3>{message}</h3>
+            {/* Stage 1: Segment Selection */}
+            {phase === 'select' && (
+              <div className="w-full">
+                <div className="flex justify-between items-center mb-4 mt-2">
+                  <h3>Discovered {availableSegments.length} Replay Spikes</h3>
+                  <span className="text-muted text-sm">{selectedIndices.size} Selected</span>
                 </div>
-                <div className="video-container">
-                  <video src={videoUrl} controls autoPlay loop className="result-video" />
+                
+                <div className="segments-list">
+                  {availableSegments.map((seg, i) => (
+                    <div 
+                      key={i} 
+                      className={`segment-item ${selectedIndices.has(i) ? 'selected' : ''}`}
+                      onClick={() => toggleSelection(i)}
+                    >
+                      <div className="segment-left">
+                        <div className="checkbox-ring">
+                          {selectedIndices.has(i) && <div className="checkbox-dot"/>}
+                        </div>
+                        <div className="segment-info">
+                          <h4>Clip {i + 1}</h4>
+                          <span className="time-badge">{formatTime(seg.start)} - {formatTime(seg.start + seg.duration)}</span>
+                        </div>
+                      </div>
+                      <div className="segment-right">
+                        <div className="score-meter">
+                            <div className="score-fill" style={{ width: `${Math.min(seg.score * 100, 100)}%` }}/>
+                        </div>
+                        <span className="score-text">{Math.round(seg.score * 100)}% Viral Score</span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <a href={videoUrl} download className="download-btn">Download Final Video</a>
               </div>
             )}
+
+            {/* Stage 2: Generated Clips */}
+            {(phase === 'processing' || phase === 'completed') && generatedClips.length > 0 && (
+                <div className="w-full mt-4">
+                    <div className="flex items-center mb-4 gap-2">
+                      <CheckCircle size={20} color="var(--success)"/>
+                      <h3 className="text-success">Generated Clips ({generatedClips.length})</h3>
+                    </div>
+                    <div className="clips-grid">
+                        {generatedClips.map((vidUrl, i) => (
+                          <div className="clip-card" key={i}>
+                             <div className="video-wrapper">
+                                <video src={`http://localhost:8000${vidUrl}`} controls preload="none" className="result-video" />
+                             </div>
+                             <a href={`http://localhost:8000${vidUrl}`} download className="download-btn-small">
+                                 <Download size={16}/> Download
+                             </a>
+                          </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+            
           </div>
 
         </div>

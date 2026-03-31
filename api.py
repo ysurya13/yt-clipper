@@ -4,7 +4,7 @@ import threading
 from fastapi import FastAPI, BackgroundTasks, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import Dict
+from typing import Dict, List
 
 from core.downloader import extract_video_id, get_duration, get_heatmap_data
 from run import proses_satu_clip
@@ -19,8 +19,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+class AnalyzeRequest(BaseModel):
+    link: str
+
+class VideoSegment(BaseModel):
+    start: float
+    duration: float
+    score: float
+
 class ProcessRequest(BaseModel):
     link: str
+    segments: List[VideoSegment]
     crop_mode: str
     use_subtitle: bool
     subtitle_language: str = "mixed"
@@ -29,53 +38,69 @@ class ProcessRequest(BaseModel):
 # In-memory task status storage
 tasks: Dict[str, dict] = {}
 
-def process_video_background(task_id: str, req: ProcessRequest):
+def process_segments_background(task_id: str, req: ProcessRequest):
     try:
         video_id = extract_video_id(req.link)
         if not video_id:
             tasks[task_id] = {"status": "error", "message": "Invalid YouTube link."}
             return
 
-        tasks[task_id] = {"status": "processing", "message": "Fetching heatmap data..."}
-        heatmap_data = get_heatmap_data(video_id, 0.40, 60)
-
-        if not heatmap_data:
-            tasks[task_id] = {"status": "error", "message": "No high-engagement segments found."}
-            return
-            
         total_duration = get_duration(video_id)
         os.makedirs("clips", exist_ok=True)
         
-        tasks[task_id] = {"status": "processing", "message": f"Processing segment 1 of {len(heatmap_data)}..."}
+        generated_clips = []
+        total_clips = len(req.segments)
         
-        # Determine unique clip index to avoid overwrite (just use a counter or uuid)
-        clip_index = str(uuid.uuid4())[:6]
+        for idx, segment in enumerate(req.segments, start=1):
+            tasks[task_id] = {"status": "processing", "message": f"Processing clip {idx} of {total_clips}...", "clips": generated_clips}
+            
+            # Determine unique clip index to avoid overwrite
+            clip_index = str(uuid.uuid4())[:6]
+            
+            # Convert python Pydantic model to dictionary expected by proses_satu_clip
+            item = {"start": segment.start, "duration": segment.duration, "score": segment.score}
+            
+            success = proses_satu_clip(
+                video_id, item, clip_index, total_duration, 
+                req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language
+            )
+            
+            if success:
+                generated_clips.append(f"/clips/clip_{clip_index}.mp4")
+            else:
+                tasks[task_id] = {"status": "error", "message": f"Failed to generate clip {idx}."}
+                return
         
-        item = heatmap_data[0] # Just process the most viral one for the API demo
-        
-        success = proses_satu_clip(
-            video_id, item, clip_index, total_duration, 
-            req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language
-        )
-        
-        if success:
-            tasks[task_id] = {
-                "status": "completed", 
-                "message": "Clip generated successfully!",
-                "video_url": f"/clips/clip_{clip_index}.mp4"
-            }
-        else:
-            tasks[task_id] = {"status": "error", "message": "Failed to generate clip."}
+        tasks[task_id] = {
+            "status": "completed", 
+            "message": "All clips generated successfully!",
+            "video_url": None, # Kept for backwards compatibility 
+            "clips": generated_clips
+        }
     except Exception as e:
         tasks[task_id] = {"status": "error", "message": str(e)}
+
+@app.post("/api/analyze")
+async def analyze_video(req: AnalyzeRequest):
+    video_id = extract_video_id(req.link)
+    if not video_id:
+        raise HTTPException(status_code=400, detail="Invalid YouTube link")
+        
+    heatmap_data = get_heatmap_data(video_id, 0.40, 60)
+    
+    if not heatmap_data:
+        raise HTTPException(status_code=404, detail="No high-engagement segments found.")
+        
+    # Return top 10
+    return {"segments": heatmap_data[:10]}
 
 @app.post("/api/process")
 async def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks):
     task_id = str(uuid.uuid4())
-    tasks[task_id] = {"status": "starting", "message": "Initializing...", "video_url": None}
+    tasks[task_id] = {"status": "starting", "message": "Initializing...", "clips": []}
     
     background_tasks.add_task(
-        process_video_background, 
+        process_segments_background, 
         task_id, 
         req
     )
