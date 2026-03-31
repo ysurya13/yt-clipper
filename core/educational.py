@@ -24,7 +24,8 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
             "Baca konteks video YouTube asli dan transkrip cuplikan pendek ini lalu buatkan:\n"
             "1. 'title': Judul sangat menarik bergaya clickbait wajar yang relevan (Maks 10 kata)\n"
             "2. 'caption': Caption yang menarik berdasarkan *video context* dicampur *clip transcript*, lengkapi dengan 3-5 hashtag.\n"
-            "Keluarkan respons dalam format JSON dengan kunci 'title' dan 'caption'. Hanya JSON murni.\n\n"
+            "Penting: Jangan memasukkan kata 'title:' atau 'caption:' ke dalam teks hasilnya. Cukup nilai string murni saja.\n"
+            "Keluarkan respons dalam format JSON murni dengan persis dua kunci yaitu 'title' dan 'caption'.\n\n"
             f"Konteks Video Asli (Judul/Deskripsi):\n{video_context}\n\nTranskrip Cuplikan:\n{transcript}"
         )
     else:
@@ -33,7 +34,8 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
             "Using the original YouTube video context and this specific short clip transcript, generate:\n"
             "1. 'title': A highly engaging, viral-style title tightly related to the context (Max 10 words)\n"
             "2. 'caption': A short engaging caption driving curiosity based on the original video context and clip transcript, including 3-5 relevant hashtags.\n"
-            "Output the response in standard JSON format containing keys 'title' and 'caption'. Just the pure JSON.\n\n"
+            "Important: Do not include the words 'title:' or 'caption:' inside the actual string values.\n"
+            "Output the response in strict JSON format containing exactly two keys: 'title' and 'caption'.\n\n"
             f"Original Video Context:\n{video_context}\n\nClip Transcript:\n{transcript}"
         )
 
@@ -43,7 +45,7 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
             messages=[{"role": "user", "content": prompt}],
             temperature=0.7,
             response_format={ "type": "json_object" },
-            max_tokens=150
+            max_tokens=400
         )
         return json.loads(response.choices[0].message.content)
     except Exception as e:
