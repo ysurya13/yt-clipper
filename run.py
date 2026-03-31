@@ -26,7 +26,7 @@ def check_dependencies():
         print("FFmpeg not found. Please install FFmpeg (with libass enabled if using subtitles).")
         sys.exit(1)
 
-def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default", use_subtitle=False):
+def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default", use_subtitle=False, whisper_model="tiny", subtitle_language="mixed"):
     start_original = item["start"]
     end_original = item["start"] + item["duration"]
 
@@ -59,7 +59,7 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
 
         if use_subtitle:
             print("  Generating subtitle...")
-            if generate_subtitle(WHISPER_MODEL, cropped_file, subtitle_file):
+            if generate_subtitle(whisper_model, cropped_file, subtitle_file, subtitle_language):
                 print("  Burning subtitle to video...")
                 if burn_subtitle(cropped_file, subtitle_file, output_file):
                     os.remove(cropped_file)

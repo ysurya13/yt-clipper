@@ -23,13 +23,15 @@ class ProcessRequest(BaseModel):
     link: str
     crop_mode: str
     use_subtitle: bool
+    subtitle_language: str = "mixed"
+    whisper_model: str = "tiny"
 
 # In-memory task status storage
 tasks: Dict[str, dict] = {}
 
-def process_video_background(task_id: str, link: str, crop_mode: str, use_subtitle: bool):
+def process_video_background(task_id: str, req: ProcessRequest):
     try:
-        video_id = extract_video_id(link)
+        video_id = extract_video_id(req.link)
         if not video_id:
             tasks[task_id] = {"status": "error", "message": "Invalid YouTube link."}
             return
@@ -51,7 +53,10 @@ def process_video_background(task_id: str, link: str, crop_mode: str, use_subtit
         
         item = heatmap_data[0] # Just process the most viral one for the API demo
         
-        success = proses_satu_clip(video_id, item, clip_index, total_duration, crop_mode, use_subtitle)
+        success = proses_satu_clip(
+            video_id, item, clip_index, total_duration, 
+            req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language
+        )
         
         if success:
             tasks[task_id] = {
@@ -72,9 +77,7 @@ async def start_processing(req: ProcessRequest, background_tasks: BackgroundTask
     background_tasks.add_task(
         process_video_background, 
         task_id, 
-        req.link, 
-        req.crop_mode, 
-        req.use_subtitle
+        req
     )
     
     return {"task_id": task_id}

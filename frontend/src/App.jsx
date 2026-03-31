@@ -6,6 +6,8 @@ function App() {
   const [url, setUrl] = useState('')
   const [cropMode, setCropMode] = useState('auto_track')
   const [useSubtitle, setUseSubtitle] = useState(false)
+  const [subtitleLanguage, setSubtitleLanguage] = useState('mixed')
+  const [whisperModel, setWhisperModel] = useState('tiny')
   
   const [taskId, setTaskId] = useState(null)
   const [status, setStatus] = useState(null)
@@ -22,7 +24,13 @@ function App() {
       const res = await fetch('http://localhost:8000/api/process', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ link: url, crop_mode: cropMode, use_subtitle: useSubtitle })
+        body: JSON.stringify({ 
+          link: url, 
+          crop_mode: cropMode, 
+          use_subtitle: useSubtitle,
+          subtitle_language: subtitleLanguage,
+          whisper_model: whisperModel
+        })
       })
       const data = await res.json()
       setTaskId(data.task_id)
@@ -113,7 +121,7 @@ function App() {
               </div>
 
               <div className="form-group">
-                <label className="toggle-container">
+                <label className="toggle-container" style={{ marginBottom: useSubtitle ? '1rem' : '0' }}>
                   <div className="toggle-text">
                     <FileText size={20}/>
                     <span>Burn AI Subtitles</span>
@@ -121,6 +129,37 @@ function App() {
                   <input type="checkbox" checked={useSubtitle} onChange={(e)=>setUseSubtitle(e.target.checked)} />
                   <span className="slider"></span>
                 </label>
+                
+                {useSubtitle && (
+                  <div className="grid-2" style={{ animation: 'fade-in 0.3s' }}>
+                    <div>
+                      <label>Language</label>
+                      <select 
+                        value={subtitleLanguage} 
+                        onChange={(e) => setSubtitleLanguage(e.target.value)} 
+                        className="input-field"
+                      >
+                        <option value="mixed">Mixed (ID/EN) Auto-Detect</option>
+                        <option value="id">Force Indonesian</option>
+                        <option value="en">Force English</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label>AI Model</label>
+                      <select 
+                        value={whisperModel} 
+                        onChange={(e) => setWhisperModel(e.target.value)} 
+                        className="input-field"
+                      >
+                        <option value="tiny">Tiny (Fastest)</option>
+                        <option value="base">Base</option>
+                        <option value="small">Small (Good accuracy)</option>
+                        <option value="medium">Medium</option>
+                        <option value="large-v3">Large v3 (Best)</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <button type="submit" className="generate-btn" disabled={status === 'processing' || status === 'starting'}>

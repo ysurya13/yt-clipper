@@ -8,13 +8,23 @@ def format_timestamp(seconds):
     millis = int((seconds % 1) * 1000)
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
-def generate_subtitle(model_size, video_file, subtitle_file):
+def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id"):
     try:
         from faster_whisper import WhisperModel
         print(f"Loading and transcribing with model '{model_size}'...")
         model = WhisperModel(model_size, device="cpu", compute_type="int8")
         
-        segments, info = model.transcribe(video_file, language="id")
+        # Configure language and initial prompt for code-switching
+        kwargs = {}
+        if language_mode == "mixed":
+            kwargs["language"] = None
+            kwargs["initial_prompt"] = "Berikut adalah transkripsi podcast campuran Bahasa Indonesia dan English yang akurat."
+        elif language_mode == "id":
+            kwargs["language"] = "id"
+        elif language_mode == "en":
+            kwargs["language"] = "en"
+            
+        segments, info = model.transcribe(video_file, **kwargs)
         
         with open(subtitle_file, "w", encoding="utf-8") as f:
             for i, segment in enumerate(segments, start=1):
