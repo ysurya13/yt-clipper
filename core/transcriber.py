@@ -26,6 +26,7 @@ def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id")
             
         segments, info = model.transcribe(video_file, **kwargs)
         
+        full_text = ""
         with open(subtitle_file, "w", encoding="utf-8") as f:
             for i, segment in enumerate(segments, start=1):
                 start_time = format_timestamp(segment.start)
@@ -35,10 +36,13 @@ def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id")
                 f.write(f"{i}\n")
                 f.write(f"{start_time} --> {end_time}\n")
                 f.write(f"{text}\n\n")
-        return True
+                
+                full_text += text + " "
+                
+        return True, full_text.strip()
     except Exception as e:
         print(f"Failed to generate subtitle: {e}")
-        return False
+        return False, ""
 
 def burn_subtitle(video_file, subtitle_file, output_file, style_str=None):
     if style_str is None:

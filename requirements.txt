@@ -1,2 +1,5 @@
 requests>=2.31.0
 yt-dlp>=2024.01.01
+openai>=1.14.0
+edge-tts>=7.0.0
+python-dotenv>=1.0.0

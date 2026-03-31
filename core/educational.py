@@ -1,0 +1,144 @@
+import os
+import subprocess
+from openai import OpenAI
+from dotenv import load_dotenv
+
+load_dotenv()
+
+def generate_educational_hook(transcript: str) -> str:
+    """Generate a 1-sentence hook (max 15-20 words) explaining the takeaway of the clip transcript."""
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        print("OPENAI_API_KEY not found in environment variables. Falling back to default hook.")
+        return "Here is the key takeaway from this video."
+
+    client = OpenAI(api_key=api_key)
+    prompt = (
+        "You are an expert viral YouTube Shorts and TikTok editor. "
+        "Read the following transcript snippet from a video. "
+        "Generate exactly ONE sentence (maximum 20 words) that serves as an engaging 'Educational Context' hook. "
+        "The hook should explain the main takeaway. Start with something punchy, like 'The 1 thing Elon Musk does that you don\\'t'."
+        "Do not include quotes or surrounding text. Just the hook.\n\n"
+        f"Transcript: {transcript}"
+    )
+
+    try:
+        response = client.chat.completions.create(
+            model="gpt-3.5-turbo",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.7,
+            max_tokens=60
+        )
+        return response.choices[0].message.content.strip().replace('"', '')
+    except Exception as e:
+        print(f"Error generating hook: {e}")
+        return "Here is the key takeaway from this video."
+
+def generate_intro_video(hook_text: str, index: int) -> str:
+    """Generates the intro video (audio + avatar image) and an SRT file for the intro."""
+    audio_file = f"temp_hook_{index}.mp3"
+    intro_no_sub = f"temp_intro_raw_{index}.mp4"
+    intro_with_sub = f"temp_intro_{index}.mp4"
+    avatar_img = "avatar.png"
+    intro_srt = f"temp_hook_{index}.srt"
+
+    # 1. Generate Voice (edge-tts)
+    # Ensure edge-tts is installed. Use a popular english or multilingual voice
+    voice = "en-US-ChristopherNeural" 
+    tts_cmd = [
+        "edge-tts",
+        "--voice", voice,
+        "--text", hook_text,
+        "--write-media", audio_file
+    ]
+    try:
+        subprocess.run(tts_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except Exception as e:
+        print(f"Failed to generate TTS: {e}")
+        return None
+
+    # Get audio duration
+    try:
+        dur_cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_file]
+        dur_raw = subprocess.check_output(dur_cmd).decode('utf-8').strip()
+        duration = float(dur_raw)
+    except:
+        duration = 4.0 # Fallback
+
+    # 2. Generate Intro Video from visual background
+    # Omit avatar.png use a very clean, premium slate-dark background
+    video_input_args = ["-f", "lavfi", "-i", "color=c=#0f172a:s=720x1280:d=10"]
+    
+    # Simply format the background, subtitles will be heavily burned on top of it shortly after
+    filter_complex = "[0:v]format=yuv420p[v]"
+
+    cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        *video_input_args,
+        "-i", audio_file,
+        "-filter_complex", filter_complex,
+        "-map", "[v]", "-map", "1:a:0?",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+        "-c:a", "aac", "-b:a", "128k",
+        "-t", str(duration + 0.5), # Add half second padding
+        intro_no_sub
+    ]
+
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except Exception as e:
+        print(f"Failed to generate intro video: {e}")
+        return None
+
+    # 3. Create simple SRT for the intro
+    # We want it to be matching the overall length
+    hours = int(duration // 3600)
+    minutes = int((duration % 3600) // 60)
+    secs = int(duration % 60)
+    millis = int((duration % 1) * 1000)
+    end_time = f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+    
+    with open(intro_srt, "w", encoding="utf-8") as f:
+        f.write("1\n")
+        f.write(f"00:00:00,000 --> {end_time}\n")
+        f.write(f"{hook_text}\n\n")
+
+    # 4. Burn subtitle onto intro video
+    # using same style as transcriber
+    from core.transcriber import burn_subtitle
+    if not burn_subtitle(intro_no_sub, intro_srt, intro_with_sub):
+        os.rename(intro_no_sub, intro_with_sub)
+
+    # Cleanup intermediate files
+    for path in [audio_file, intro_no_sub, intro_srt]:
+         if os.path.exists(path):
+            os.remove(path)
+
+    return intro_with_sub
+
+def concat_videos(intro_video: str, main_video: str, output_file: str) -> bool:
+    """Concatenates the intro video and the main cropped video."""
+    print("  Concatenating educational intro with main clip...")
+    # Using filter_complex to ensure varying codecs/resolutions map correctly
+    cmd = [
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-i", intro_video,
+        "-i", main_video,
+        "-filter_complex", 
+        "[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1/1[v0]; "
+        "[1:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1/1[v1]; "
+        "[0:a]aresample=48000,aformat=channel_layouts=stereo[a0]; "
+        "[1:a]aresample=48000,aformat=channel_layouts=stereo[a1]; "
+        "[v0][a0][v1][a1]concat=n=2:v=1:a=1[outv][outa]",
+        "-map", "[outv]", "-map", "[outa]",
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26",
+        "-c:a", "aac", "-b:a", "128k",
+        output_file
+    ]
+
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        return True
+    except subprocess.CalledProcessError as e:
+        print(f"Concatenation failed: {e.stderr}")
+        return False

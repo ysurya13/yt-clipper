@@ -26,7 +26,7 @@ def check_dependencies():
         print("FFmpeg not found. Please install FFmpeg (with libass enabled if using subtitles).")
         sys.exit(1)
 
-def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default", use_subtitle=False, whisper_model="tiny", subtitle_language="mixed"):
+def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default", use_subtitle=False, whisper_model="tiny", subtitle_language="mixed", add_education_intro=False):
     start_original = item["start"]
     end_original = item["start"] + item["duration"]
 
@@ -47,7 +47,28 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
         print("Failed to download segment.")
         return False
 
+    intro_video = None
+    transcribed_text = ""
+    subtitle_generated = False
+
+
     try:
+        if add_education_intro:
+            print("  Generating transcript for Educational Intro...")
+            # We generate subtitle here just to get the transcript text
+            success, transcribed_text = generate_subtitle(whisper_model, temp_file, subtitle_file, subtitle_language)
+            if success:
+                subtitle_generated = True
+                from core.educational import generate_educational_hook, generate_intro_video
+                print("  Generating educational hook...")
+                hook_text = generate_educational_hook(transcribed_text)
+                print(f"  Generated hook: '{hook_text}'")
+                
+                print("  Generating intro video...")
+                intro_video = generate_intro_video(hook_text, index)
+            else:
+                print("  Failed to transcribe. Skipping educational intro.")
+
         if crop_mode == "auto_track":
             print("  Applying Dynamic Face Tracking Crop...")
             process_video_dynamic_tracking(temp_file, cropped_file)
@@ -57,18 +78,31 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
 
         os.remove(temp_file)
 
+        # If subtitle is successfully generated, it returns a tuple now (success, full_text)
         if use_subtitle:
-            print("  Generating subtitle...")
-            if generate_subtitle(whisper_model, cropped_file, subtitle_file, subtitle_language):
+            if not subtitle_generated:
+                print("  Generating subtitle...")
+                success, _ = generate_subtitle(whisper_model, cropped_file, subtitle_file, subtitle_language)
+                subtitle_generated = success
+                
+            if subtitle_generated:
                 print("  Burning subtitle to video...")
-                if burn_subtitle(cropped_file, subtitle_file, output_file):
+                if burn_subtitle(cropped_file, subtitle_file, cropped_file + "_sub.mp4"):
                     os.remove(cropped_file)
                     os.remove(subtitle_file)
+                    cropped_file = cropped_file + "_sub.mp4"
                 else:
                     print("Subtitle burn failed, outputting without subtitle.")
-                    os.rename(cropped_file, output_file)
             else:
                 print("Subtitle generation failed, outputting without subtitle.")
+
+        if add_education_intro and intro_video:
+            from core.educational import concat_videos
+            if concat_videos(intro_video, cropped_file, output_file):
+                os.remove(cropped_file)
+                os.remove(intro_video)
+            else:
+                print("  Concat failed, outputting main clip only.")
                 os.rename(cropped_file, output_file)
         else:
             os.rename(cropped_file, output_file)
@@ -82,6 +116,8 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
         for path in [temp_file, cropped_file, subtitle_file]:
             if os.path.exists(path):
                 os.remove(path)
+        if 'intro_video' in locals() and intro_video and os.path.exists(intro_video):
+            os.remove(intro_video)
         return False
 
 def main():
@@ -119,6 +155,9 @@ def main():
     subtitle_choice = input(f"Add auto subtitle using Faster-Whisper? (y/n, model={WHISPER_MODEL}): ").strip().lower()
     use_subtitle = subtitle_choice in ["y", "yes"]
 
+    intro_choice = input("Add Educational Intro using AI Avatar? (y/n): ").strip().lower()
+    add_education_intro = intro_choice in ["y", "yes"]
+
     link = input("\nLink YT: ").strip()
     video_id = extract_video_id(link)
 
@@ -143,7 +182,7 @@ def main():
         if success_count >= MAX_CLIPS:
             break
 
-        if proses_satu_clip(video_id, item, success_count + 1, total_duration, crop_mode, use_subtitle):
+        if proses_satu_clip(video_id, item, success_count + 1, total_duration, crop_mode, use_subtitle, add_education_intro=add_education_intro):
             success_count += 1
 
     print(f"\nFinished processing. {success_count} clip(s) saved to '{OUTPUT_DIR}'.")

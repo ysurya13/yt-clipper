@@ -6,6 +6,7 @@ function App() {
   const [url, setUrl] = useState('')
   const [cropMode, setCropMode] = useState('auto_track')
   const [useSubtitle, setUseSubtitle] = useState(false)
+  const [addEducationIntro, setAddEducationIntro] = useState(false)
   const [subtitleLanguage, setSubtitleLanguage] = useState('mixed')
   const [whisperModel, setWhisperModel] = useState('tiny')
   
@@ -69,7 +70,8 @@ function App() {
           crop_mode: cropMode, 
           use_subtitle: useSubtitle,
           subtitle_language: subtitleLanguage,
-          whisper_model: whisperModel
+          whisper_model: whisperModel,
+          add_education_intro: addEducationIntro
         })
       })
       const data = await res.json()
@@ -179,8 +181,17 @@ function App() {
                 </div>
               </div>
 
-              {/* Subtitles */}
+              {/* Add-on Features */}
               <div className="form-group">
+                <label className="toggle-container" style={{ marginBottom: '1rem' }}>
+                  <div className="toggle-text">
+                    <Video size={20}/>
+                    <span>AI Avatar Educational Hook</span>
+                  </div>
+                  <input type="checkbox" checked={addEducationIntro} onChange={(e)=>setAddEducationIntro(e.target.checked)} />
+                  <span className="slider"></span>
+                </label>
+
                 <label className="toggle-container" style={{ marginBottom: useSubtitle ? '1rem' : '0' }}>
                   <div className="toggle-text">
                     <FileText size={20}/>
