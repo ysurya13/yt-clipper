@@ -7,13 +7,13 @@ import sys
 from urllib.parse import urlparse, parse_qs
 
 def extract_video_id(url):
-    parsed = urlparse(url)
-    if parsed.hostname in ("youtu.be", "www.youtu.be"):
+    parsed = urlparse(url.strip())
+    if "youtu.be" in parsed.hostname:
         return parsed.path[1:]
-    if parsed.hostname in ("youtube.com", "www.youtube.com"):
-        if parsed.path == "/watch":
+    if "youtube.com" in parsed.hostname:
+        if "/watch" in parsed.path:
             return parse_qs(parsed.query).get("v", [None])[0]
-        if parsed.path.startswith("/shorts/"):
+        if "/shorts/" in parsed.path:
             return parsed.path.split("/")[2]
     return None
 
@@ -31,32 +31,55 @@ def get_duration(video_id):
     return 3600
 
 def get_heatmap_data(video_id, min_score=0.40, max_duration=60):
-    url = f"https://www.youtube.com/watch?v={video_id}"
-    headers = {"User-Agent": "Mozilla/5.0"}
+    cmd = [
+        sys.executable, "-m", "yt_dlp",
+        "--dump-json", "--quiet", "--no-warnings",
+        "--extractor-args", "youtube:player_client=android", # Bot Bypass
+        f"https://www.youtube.com/watch?v={video_id}"
+    ]
+    
+    heatmap = []
     try:
-        html = requests.get(url, headers=headers, timeout=20).text
-    except Exception:
-        return []
-
-    match = re.search(r'"markers":\s*(\[.*?\])\s*,\s*"?markersMetadata"?', html, re.DOTALL)
-    if not match:
-        return []
-
-    try:
-        markers = json.loads(match.group(1).replace('\\"', '"'))
-    except Exception:
-        return []
-
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            print(f"[DEBUG] yt-dlp failed with return code {res.returncode}")
+            print(f"[DEBUG] STDERR: {res.stderr.strip()[-500:]}")
+            # Bot bypass fallback using browser cookies if standard generic fails
+            print("[DEBUG] Attempting retry with Safari browser cookies...")
+            fallback_cmd = cmd.copy()
+            fallback_cmd.insert(3, "--cookies-from-browser")
+            fallback_cmd.insert(4, "safari")
+            
+            res2 = subprocess.run(fallback_cmd, capture_output=True, text=True)
+            if res2.stdout:
+                data = json.loads(res2.stdout.strip())
+                heatmap = data.get("heatmap", [])
+        elif res.stdout:
+            data = json.loads(res.stdout.strip())
+            heatmap = data.get("heatmap", [])
+    except Exception as e:
+        print(f"Failed to fetch heatmap via yt-dlp: {e}")
     results = []
-    for marker in markers:
-        if "heatMarkerRenderer" in marker:
-            marker = marker["heatMarkerRenderer"]
+    
+    # yt-dlp "value" may not be normalized to 1.0, so we normalize it ourselves
+    max_val = 1.0
+    if heatmap:
+        all_vals = [float(m.get("value", 0)) for m in heatmap]
+        if all_vals and max(all_vals) > 0:
+            max_val = max(all_vals)
+
+    for marker in heatmap:
         try:
-            score = float(marker.get("intensityScoreNormalized", 0))
+            raw_score = float(marker.get("value", 0))
+            score = raw_score / max_val  # Normalize to 0-1
+            
             if score >= min_score:
+                start = float(marker.get("start_time", 0))
+                end = float(marker.get("end_time", 0))
+                duration = min(end - start, max_duration)
                 results.append({
-                    "start": float(marker["startMillis"]) / 1000,
-                    "duration": min(float(marker["durationMillis"]) / 1000, max_duration),
+                    "start": start,
+                    "duration": duration,
                     "score": score
                 })
         except Exception:

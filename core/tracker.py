@@ -64,26 +64,50 @@ def generate_crop_coordinates(video_path, target_width_ratio=9/16, sample_rate=3
         mode='valid'
     )
 
-    # 2. Static Lock (only pan if subject moves > 10% of screen width)
-    threshold = width * 0.10
+    # 2. Rock-Solid Static Lock
+    # Only pan if subject moves > 20% of width AND remains there for > 0.4 seconds
+    threshold = width * 0.20
     locked_x = []
     current_lock = smooth_raw[0]
     
+    candidate_lock = None
+    candidate_frames = 0
+    stable_frames_required = int(fps * 0.4) 
+    
     for x in smooth_raw:
         if abs(x - current_lock) > threshold:
-            current_lock = x
+            # We are outside the current locked zone
+            if candidate_lock is None or abs(x - candidate_lock) > (width * 0.05):
+                candidate_lock = x
+                candidate_frames = 1
+            else:
+                candidate_frames += 1
+                
+            # If the candidate has been stable and focused for long enough, we lock onto it
+            if candidate_frames >= stable_frames_required:
+                current_lock = candidate_lock
+                candidate_lock = None 
+        else:
+            # Inside the locked zone; ignore minor movements
+            candidate_lock = None
+            candidate_frames = 0
+            
         locked_x.append(current_lock)
         
-    # 3. Predictive Shift (move camera 0.5 seconds BEFORE the subject moves)
+    # 3. Predictive Shift 
     shift_frames = int(fps * 0.5)
     shifted_x = locked_x[shift_frames:] + [locked_x[-1]] * shift_frames
     
-    # 4. Fast Panning (0.3 seconds transition instead of jarring 1-frame cut)
-    pan_frames = max(3, int(fps * 0.3))
+    # 4. Cinematic Ease-In-Ease-Out Fast Panning (0.5 seconds transition)
+    pan_frames = max(5, int(fps * 0.5))
     pad_l = pan_frames // 2
     pad_r = pan_frames - pad_l - 1
     
+    # Use Hanning window for buttery smooth S-Curve (ease in, ease out) camera movement
+    kernel = np.hanning(pan_frames)
+    kernel = kernel / kernel.sum()
+    
     padded = np.pad(shifted_x, (pad_l, pad_r), mode='edge')
-    final_smoothed = np.convolve(padded, np.ones(pan_frames)/pan_frames, mode='valid')
+    final_smoothed = np.convolve(padded, kernel, mode='valid')
     
     return final_smoothed.tolist()
