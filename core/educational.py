@@ -5,22 +5,34 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-def generate_educational_hook(transcript: str) -> str:
-    """Generate a 1-sentence hook (max 15-20 words) explaining the takeaway of the clip transcript."""
+def generate_educational_hook(transcript: str, language: str = "en") -> str:
+    """Generate a 1-sentence hook explaining the takeaway in the specified language."""
     api_key = os.getenv("OPENAI_API_KEY")
+    fallback_text = "Berikut adalah poin penting dari video ini." if language == "id" else "Here is the key takeaway from this video."
     if not api_key:
         print("OPENAI_API_KEY not found in environment variables. Falling back to default hook.")
-        return "Here is the key takeaway from this video."
+        return fallback_text
 
     client = OpenAI(api_key=api_key)
-    prompt = (
-        "You are an expert viral YouTube Shorts and TikTok editor. "
-        "Read the following transcript snippet from a video. "
-        "Generate exactly ONE sentence (maximum 20 words) that serves as an engaging 'Educational Context' hook. "
-        "The hook should explain the main takeaway. Start with something punchy, like 'The 1 thing Elon Musk does that you don\\'t'."
-        "Do not include quotes or surrounding text. Just the hook.\n\n"
-        f"Transcript: {transcript}"
-    )
+    
+    if language == "id":
+        prompt = (
+            "Anda adalah editor YouTube Shorts viral. Bacalah cuplikan transkrip berikut. "
+            "Buat SATU kalimat (maksimal 20 kata) berbahasa Indonesia yang sangat menarik sebagai 'Context Hook'. "
+            "Hook harus menjelaskan poin utama video dan langsung ke intinya. Mulailah dengan sesuatu yang memicu rasa ingin tahu, "
+            "misalnya 'Satu hal yang tidak kamu ketahui tentang...' "
+            "Penting: Jangan sertakan tanda kutip atau narasi tambahan, murni hanya kalimat hook saja.\n\n"
+            f"Transkrip: {transcript}"
+        )
+    else:
+        prompt = (
+            "You are an expert viral YouTube Shorts and TikTok editor. "
+            "Read the following transcript snippet from a video. "
+            "Generate exactly ONE sentence (maximum 20 words) that serves as an engaging 'Educational Context' hook. "
+            "The hook should explain the main takeaway. Start with something punchy, like 'The 1 thing Elon Musk does that you don\\'t'. "
+            "Do not include quotes or surrounding text. Just the hook.\n\n"
+            f"Transcript: {transcript}"
+        )
 
     try:
         response = client.chat.completions.create(
@@ -32,19 +44,17 @@ def generate_educational_hook(transcript: str) -> str:
         return response.choices[0].message.content.strip().replace('"', '')
     except Exception as e:
         print(f"Error generating hook: {e}")
-        return "Here is the key takeaway from this video."
+        return fallback_text
 
-def generate_intro_video(hook_text: str, index: int) -> str:
-    """Generates the intro video (audio + avatar image) and an SRT file for the intro."""
+def generate_intro_video(hook_text: str, index: int, language: str = "en") -> str:
+    """Generates the intro video and an SRT file for the intro."""
     audio_file = f"temp_hook_{index}.mp3"
     intro_no_sub = f"temp_intro_raw_{index}.mp4"
     intro_with_sub = f"temp_intro_{index}.mp4"
-    avatar_img = "avatar.png"
     intro_srt = f"temp_hook_{index}.srt"
 
     # 1. Generate Voice (edge-tts)
-    # Ensure edge-tts is installed. Use a popular english or multilingual voice
-    voice = "en-US-ChristopherNeural" 
+    voice = "id-ID-ArdiNeural" if language == "id" else "en-US-ChristopherNeural" 
     tts_cmd = [
         "edge-tts",
         "--voice", voice,
