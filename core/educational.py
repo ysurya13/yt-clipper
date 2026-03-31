@@ -39,7 +39,7 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
 
     try:
         response = client.chat.completions.create(
-            model="gpt-3.5-turbo",
+            model="gpt-4o",
             messages=[{"role": "user", "content": prompt}],
             temperature=0.7,
             response_format={ "type": "json_object" },
@@ -68,7 +68,7 @@ def generate_educational_hook(transcript: str, language: str = "en", video_conte
             "Anda adalah editor YouTube Shorts viral. Bacalah konteks video YouTube asli dan cuplikan transkrip berikut. "
             "Buat SATU kalimat (maksimal 20 kata) berbahasa Indonesia yang sangat menarik sebagai 'Context Hook'. "
             "Hook harus sangat terhubung secara emosional atau logis dengan Konteks Video Utama AND Transkrip Cuplikan. "
-            "Mulailah dengan sesuatu yang memicu rasa ingin tahu, misalnya 'Satu rahasia tentang...' "
+            "Mulailah dengan sesuatu yang memicu rasa ingin tahu "
             "Penting: Jangan sertakan tanda kutip atau narasi tambahan, murni hanya kalimat hook saja.\n\n"
             f"Konteks Video Utama:\n{video_context}\n\nTranskrip Cuplikan:\n{transcript}"
         )
@@ -78,14 +78,14 @@ def generate_educational_hook(transcript: str, language: str = "en", video_conte
             "Read the original YouTube video context and the specific clip transcript snippet. "
             "Generate exactly ONE sentence (maximum 20 words) that serves as an highly-engaging 'Educational Context' hook. "
             "The hook MUST logically bridge the original Video Context with the specific clip's transcript. "
-            "Start with something punchy, like 'The 1 thing Elon Musk does that you don\\'t'. "
+            "Start with something punchy."
             "Do not include quotes or surrounding text. Just the hook.\n\n"
             f"Original Video Context:\n{video_context}\n\nClip Transcript:\n{transcript}"
         )
 
     try:
         response = client.chat.completions.create(
-            model="gpt-3.5-turbo",
+            model="gpt-4o",
             messages=[{"role": "user", "content": prompt}],
             temperature=0.7,
             max_tokens=60
