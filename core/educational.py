@@ -5,6 +5,54 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+def generate_social_media_metadata(transcript: str, language: str = "en") -> dict:
+    """Generate viral Title and Caption based on the transcript using OpenAI."""
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key or not transcript.strip():
+        return {
+            "title": "Viral Hook!" if language == "en" else "Video Viral!", 
+            "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
+        }
+
+    from openai import OpenAI
+    import json
+    client = OpenAI(api_key=api_key)
+    
+    if language == "id":
+        prompt = (
+            "Anda adalah admin media sosial (TikTok, Instagram, YouTube Shorts) yang ahli membuat video viral. "
+            "Baca transkrip video pendek ini lalu buatkan:\n"
+            "1. 'title': Judul sangat menarik bergaya clickbait wajar (Maks 10 kata)\n"
+            "2. 'caption': Caption yang singkat dan memancing interaksi, dilengkapi 3-5 hashtag yang relevan.\n"
+            "Keluarkan respons dalam format JSON dengan kunci 'title' dan 'caption'. Hanya JSON murni.\n\n"
+            f"Transkrip: {transcript}"
+        )
+    else:
+        prompt = (
+            "You are an expert Social Media Manager for TikTok, Instagram Reels, and YouTube Shorts. "
+            "Read this short video transcript and generate:\n"
+            "1. 'title': A highly engaging, viral-style title (Max 10 words)\n"
+            "2. 'caption': A short engaging caption to drive comments and engagement, including 3-5 relevant hashtags.\n"
+            "Output the response in standard JSON format containing keys 'title' and 'caption'. Just the pure JSON.\n\n"
+            f"Transcript: {transcript}"
+        )
+
+    try:
+        response = client.chat.completions.create(
+            model="gpt-3.5-turbo",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.7,
+            response_format={ "type": "json_object" },
+            max_tokens=150
+        )
+        return json.loads(response.choices[0].message.content)
+    except Exception as e:
+        print(f"Error generating social media metadata: {e}")
+        return {
+            "title": "Viral Hook!" if language == "en" else "Video Viral!", 
+            "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
+        }
+
 def generate_educational_hook(transcript: str, language: str = "en") -> str:
     """Generate a 1-sentence hook explaining the takeaway in the specified language."""
     api_key = os.getenv("OPENAI_API_KEY")

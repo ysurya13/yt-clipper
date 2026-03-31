@@ -34,7 +34,7 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
     end = min(end_original + PADDING, total_duration)
 
     if end - start < 3:
-        return False
+        return False, {}
 
     temp_file = f"temp_raw_{index}.mp4"
     cropped_file = f"temp_cropped_{index}.mp4"
@@ -45,7 +45,7 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
 
     if not download_segment(video_id, start, end, temp_file):
         print("Failed to download segment.")
-        return False
+        return False, {}
 
     intro_video = None
     transcribed_text = ""
@@ -108,7 +108,14 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
             os.rename(cropped_file, output_file)
 
         print(f"✅ Clip {index} successfully generated at {output_file}.")
-        return True
+        try:
+            from core.educational import generate_social_media_metadata
+            meta = generate_social_media_metadata(transcribed_text, language=hook_language)
+        except Exception as e:
+            print(f"Error generating metadata: {e}")
+            meta = {"title": f"Clip {index}", "caption": "#shorts"}
+            
+        return True, meta
 
     except Exception as e:
         print(f"❌ Failed to generate clip: {str(e)}")
@@ -118,7 +125,7 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
                 os.remove(path)
         if 'intro_video' in locals() and intro_video and os.path.exists(intro_video):
             os.remove(intro_video)
-        return False
+        return False, {}
 
 def main():
     check_dependencies()

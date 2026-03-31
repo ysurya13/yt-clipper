@@ -62,13 +62,18 @@ def process_segments_background(task_id: str, req: ProcessRequest):
             # Convert python Pydantic model to dictionary expected by proses_satu_clip
             item = {"start": segment.start, "duration": segment.duration, "score": segment.score}
             
-            success = proses_satu_clip(
+            result = proses_satu_clip(
                 video_id, item, clip_index, total_duration, 
                 req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language, req.add_education_intro, req.hook_language
             )
             
-            if success:
-                generated_clips.append(f"/clips/clip_{clip_index}.mp4")
+            if isinstance(result, tuple) and result[0]:
+                meta = result[1] or {}
+                generated_clips.append({
+                    "video": f"/clips/clip_{clip_index}.mp4",
+                    "title": meta.get("title", f"Clip {idx}"),
+                    "caption": meta.get("caption", "#shorts")
+                })
             else:
                 tasks[task_id] = {"status": "error", "message": f"Failed to generate clip {idx}."}
                 return

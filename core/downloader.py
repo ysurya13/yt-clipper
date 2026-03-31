@@ -95,7 +95,8 @@ def download_segment(video_id, start, end, temp_file):
         "--downloader", "ffmpeg",
         "--downloader-args", f"ffmpeg_i:-ss {start} -to {end} -hide_banner -loglevel error",
         "--extractor-args", "youtube:player_client=android", # Bot Bypass
-        "-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+        "-f", "bestvideo[height<=1080]+bestaudio/best",
+        "--merge-output-format", "mp4",
         "-o", temp_file,
         f"https://youtu.be/{video_id}"
     ]

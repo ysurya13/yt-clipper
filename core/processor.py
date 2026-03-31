@@ -38,10 +38,19 @@ def process_video_dynamic_tracking(input_file, output_file):
     # E.g. 1080p video -> crop 608 x 1080
     crop_w = int(height * 9 / 16)
     
-    # We will write temporary raw video via OpenCV
+    # We will write temporary raw video directly to FFmpeg to avoid compressions
     temp_cv2 = input_file + "_raw.mp4"
-    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    out = cv2.VideoWriter(temp_cv2, fourcc, fps, (720, 1280))
+    import subprocess
+    cmd_pipe = [
+        "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        "-f", "rawvideo", "-vcodec", "rawvideo",
+        "-s", "720x1280", "-pix_fmt", "bgr24", "-r", str(fps),
+        "-i", "-",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+        "-pix_fmt", "yuv420p", temp_cv2
+    ]
+    process = subprocess.Popen(cmd_pipe, stdin=subprocess.PIPE)
+    
     
     frame_idx = 0
     while cap.isOpened():
@@ -71,11 +80,13 @@ def process_video_dynamic_tracking(input_file, output_file):
         
         # Resize to final 720x1280
         resized = cv2.resize(cropped_frame, (720, 1280), interpolation=cv2.INTER_LANCZOS4)
-        out.write(resized)
+        process.stdin.write(resized.tobytes())
         frame_idx += 1
         
     cap.release()
-    out.release()
+    process.stdin.close()
+    process.wait()
+    
     
     print("  Muxing dynamic crop with original audio...")
     # 2. Use FFmpeg to combine this new video stream with original audio stream
@@ -84,7 +95,7 @@ def process_video_dynamic_tracking(input_file, output_file):
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", temp_cv2,
         "-i", input_file,
-        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+        "-c:v", "copy",
         "-c:a", "aac", "-b:a", "128k",
         "-map", "0:v:0", "-map", "1:a:0?",
         output_file
