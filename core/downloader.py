@@ -105,6 +105,97 @@ def get_heatmap_data(video_id, min_score=0.40, max_duration=60):
     results.sort(key=lambda x: x["score"], reverse=True)
     return results
 
+def get_video_transcript(video_id, languages=["id", "en"]):
+    """Fetch auto-generated or manual transcript from YouTube using yt-dlp."""
+    output_base = f"transcript_{video_id}"
+    
+    # Try multiple languages, priority on the requested ones
+    lang_str = ",".join(languages)
+    
+    cmd = [
+        sys.executable, "-m", "yt_dlp",
+        "--cookies-from-browser", "safari",
+        "--write-auto-subs", "--write-subs",
+        "--sub-lang", lang_str,
+        "--skip-download", "--no-warnings", "--quiet",
+        "--output", output_base,
+        f"https://www.youtube.com/watch?v={video_id}"
+    ]
+    
+    try:
+        subprocess.run(cmd, check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except Exception as e:
+        print(f"Transcript download failed: {e}")
+        return None
+
+    # Search for any produced subtitle file (.id.vtt, .en.vtt, etc.)
+    transcript_file = None
+    for lang in languages:
+        path = f"{output_base}.{lang}.vtt"
+        if os.path.exists(path):
+            transcript_file = path
+            break
+            
+    if not transcript_file:
+        # Fallback to any .vtt file starting with transcript_video_id
+        import glob
+        matches = glob.glob(f"{output_base}.*.vtt")
+        if matches:
+            transcript_file = matches[0]
+
+    if not transcript_file:
+        print("No transcript files found.")
+        return None
+
+    # Parse VTT (simple version)
+    transcript_data = []
+    try:
+        with open(transcript_file, "r", encoding="utf-8") as f:
+            lines = f.readlines()
+            
+        current_start = None
+        current_text = ""
+        
+        # Regex to match 00:00:00.000 --> 00:00:05.000
+        time_regex = re.compile(r"(\d{2}:\d{2}:\d{2}.\d{3}) --> (\d{2}:\d{2}:\d{2}.\d{3})")
+        
+        for line in lines:
+            line = line.strip()
+            time_match = time_regex.match(line)
+            if time_match:
+                # Save previous if exists
+                if current_start is not None and current_text:
+                    transcript_data.append({
+                        "start": current_start,
+                        "text": current_text.strip()
+                    })
+                
+                # Parse start time to seconds
+                ts = time_match.group(1)
+                h, m, s = ts.split(":")
+                current_start = int(h)*3600 + int(m)*60 + float(s)
+                current_text = ""
+            elif line and not line.startswith("WEBVTT") and "-->" not in line and not line.isdigit():
+                # Clean up <c> tags often found in auto-subs
+                clean_line = re.sub(r"<[^>]+>", "", line)
+                if clean_line:
+                    current_text += clean_line + " "
+                    
+        # Final one
+        if current_start is not None and current_text:
+            transcript_data.append({"start": current_start, "text": current_text.strip()})
+            
+    except Exception as e:
+        print(f"Error parsing transcript: {e}")
+    finally:
+        # Clean up files
+        import glob
+        for f in glob.glob(f"{output_base}*"):
+            try: os.remove(f)
+            except: pass
+            
+    return transcript_data if transcript_data else None
+
 def download_segment(video_id, start, end, temp_file):
     """
     Download a specific segment using yt-dlp's native --download-sections.

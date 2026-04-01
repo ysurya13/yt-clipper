@@ -186,6 +186,14 @@ def main():
     intro_choice = input("Add Educational Intro using AI Avatar? (y/n): ").strip().lower()
     add_education_intro = intro_choice in ["y", "yes"]
 
+    hook_language = "id"
+    if add_education_intro:
+        print("\n=== Hook Language ===")
+        print("1. Indonesian (Bahasa)")
+        print("2. English")
+        lang_choice = input("Select language (1/2, default: 1): ").strip()
+        hook_language = "en" if lang_choice == "2" else "id"
+
     link = input("\nLink YT: ").strip()
     video_id = extract_video_id(link)
 
@@ -203,14 +211,29 @@ def main():
     total_duration = get_duration(video_id)
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-    print(f"Found {len(heatmap_data)} high-engagement segments.")
+    # 1. Fetch transcript for Semantic Topic Refinement
+    print("Checking for video transcript to refine topics...")
+    from core.downloader import get_video_transcript
+    # Try the target hook language first
+    languages = [hook_language, "id", "en"] if "hook_language" in locals() else ["id", "en"]
+    transcript = get_video_transcript(video_id, languages=languages)
+    
+    if transcript:
+        print("  Transcript found. Refining segments semantically using GPT-4o...")
+        from core.educational import refine_segments_semantically
+        lang = hook_language if "hook_language" in locals() else "en"
+        heatmap_data = refine_segments_semantically(transcript, heatmap_data, language=lang)
+    else:
+        print("  No transcript available. Falling back to raw heatmap selection.")
+
+    print(f"Final Selection: {len(heatmap_data)} clips identified.")
     
     success_count = 0
     for item in heatmap_data:
         if success_count >= MAX_CLIPS:
             break
 
-        if proses_satu_clip(video_id, item, success_count + 1, total_duration, crop_mode, use_subtitle, add_education_intro=add_education_intro):
+        if proses_satu_clip(video_id, item, success_count + 1, total_duration, crop_mode, use_subtitle, add_education_intro=add_education_intro, hook_language=hook_language):
             success_count += 1
 
     print(f"\nFinished processing. {success_count} clip(s) saved to '{OUTPUT_DIR}'.")

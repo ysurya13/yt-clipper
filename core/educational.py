@@ -238,6 +238,76 @@ def generate_intro_video(hook_text: str, index: int, language: str = "en", sourc
 
     return intro_with_sub
 
+def refine_segments_semantically(transcript: list, heatmap_results: list, language: str = "en", max_duration: int = 60) -> list:
+    """Refine heatmap segments using the transcript and GPT-4o to ensure complete topics."""
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key or not transcript:
+        return heatmap_results
+
+    import json
+    client = OpenAI(api_key=api_key)
+    
+    # 1. Prepare a condensed transcript for the LLM
+    # We include timestamps sparingly to save tokens
+    transcript_text = ""
+    for entry in transcript:
+        transcript_text += f"[{int(entry['start'])}] {entry['text']}\n"
+    
+    # Only send relevant chunks to save tokens if it's too long
+    # (For now, let's assume it fits or simple truncation)
+    transcript_text = transcript_text[:50000] # Safety limit
+    
+    # 2. Prepare heatmap windows
+    heatmap_str = json.dumps([{ "start": h["start"], "score": h["score"] } for h in heatmap_results])
+    
+    if language == "id":
+        prompt = (
+            "Anda adalah editor YouTube Shorts ahli yang memahami Bahasa Indonesia. "
+            "Saya memiliki transkrip video YouTube dengan timestamp dan daftar area heatmap yang menunjukkan keterlibatan penonton (engagement).\n\n"
+            "Tugas Anda:\n"
+            "Cari cuplikan video terbaik (Topic Clipping) yang:\n"
+            "1. Memiliki durasi 30 - 90 detik.\n"
+            "2. Berlokasi di sekitar atau mencakup area heatmap tertinggi.\n"
+            "3. DIMULAI pada awal kalimat yang menarik (Viral Hook).\n"
+            "4. BERAKHIR pada akhir kalimat yang tuntas atau setelah sebuah poin selesai (Common sense, jangan terpotong).\n\n"
+            "Penting: Pastikan cuplikan tersebut adalah satu kesatuan topik yang lengkap (Complete Topic).\n\n"
+            f"Transkrip:\n{transcript_text}\n\nHeatmap Peaks:\n{heatmap_str}\n\n"
+            "Keluarkan respons dalam format JSON murni: list of objects dengan kunci 'start', 'duration', 'score', dan 'topic_summary'."
+        )
+    else:
+        prompt = (
+            "You are an expert YouTube Shorts and TikTok editor. "
+            "I have a video transcript with timestamps and a list of heatmap areas indicating high audience engagement.\n\n"
+            "Your Task:\n"
+            "Identify the best video segments (Topic Clipping) that:\n"
+            "1. Last between 30 - 90 seconds.\n"
+            "2. Are located near or encompass the highest heatmap peaks.\n"
+            "3. START at the beginning of a sentence/hook.\n"
+            "4. END at a natural logical conclusion or sentence end (must be a coherent complete topic).\n\n"
+            "Output the response in strict JSON format as a list of objects with keys: 'start', 'duration', 'score', and 'topic_summary'.\n\n"
+            f"Transcript:\n{transcript_text}\n\nHeatmap Peaks:\n{heatmap_str}"
+        )
+
+    try:
+        response = client.chat.completions.create(
+            model="gpt-4o",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.7,
+            response_format={ "type": "json_object" },
+            max_tokens=2000
+        )
+        data = json.loads(response.choices[0].message.content)
+        # Handle different potential JSON structures from the LLM
+        refined = data.get("segments", data.get("clips", data))
+        if isinstance(refined, list):
+            # Sort by score for consistency
+            refined.sort(key=lambda x: x.get("score", 0), reverse=True)
+            return refined
+    except Exception as e:
+        print(f"Error refining segments: {e}")
+        
+    return heatmap_results
+
 def concat_videos(intro_video: str, main_video: str, output_file: str) -> bool:
     """Concatenates the intro video and the main cropped video."""
     print("  Concatenating educational intro with main clip...")
