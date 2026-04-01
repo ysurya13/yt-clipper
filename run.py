@@ -82,7 +82,7 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
                 print(f"  Generated hook: '{hook_text}'")
                 
                 print("  Generating intro video...")
-                intro_video = generate_intro_video(hook_text, index, language=hook_language)
+                intro_video = generate_intro_video(hook_text, index, language=hook_language, source_video_path=temp_file)
             else:
                 print("  Failed to transcribe or empty transcript. Skipping educational intro.")
 

@@ -1,5 +1,7 @@
 import os
 import subprocess
+import cv2
+import numpy as np
 from openai import OpenAI
 from dotenv import load_dotenv
 
@@ -99,12 +101,53 @@ def generate_educational_hook(transcript: str, language: str = "en", video_conte
         print(f"Error generating hook: {e}")
         return fallback_text
 
-def generate_intro_video(hook_text: str, index: int, language: str = "en") -> str:
+def extract_representative_frame(video_path: str, output_image: str) -> bool:
+    """Extract a frame containing a face from the video for the intro background."""
+    face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
+    cap = cv2.VideoCapture(video_path)
+    
+    if not cap.isOpened():
+        return False
+
+    best_frame = None
+    max_face_area = 0
+    frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    # Sample up to 30 frames from the clip to find a good one
+    step = max(1, frame_count // 30)
+
+    for i in range(0, frame_count, step):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+        ret, frame = cap.read()
+        if not ret:
+            break
+            
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = face_cascade.detectMultiScale(gray, 1.1, 4, minSize=(60, 60))
+        
+        for (x, y, w, h) in faces:
+            area = w * h
+            if area > max_face_area:
+                max_face_area = area
+                best_frame = frame.copy()
+        
+        # If we found a decent-sized face, we can stop early
+        if max_face_area > 150*150:
+            break
+
+    cap.release()
+
+    if best_frame is not None:
+        cv2.imwrite(output_image, best_frame)
+        return True
+    return False
+
+def generate_intro_video(hook_text: str, index: int, language: str = "en", source_video_path: str = None) -> str:
     """Generates the intro video and an SRT file for the intro."""
     audio_file = f"temp_hook_{index}.mp3"
     intro_no_sub = f"temp_intro_raw_{index}.mp4"
     intro_with_sub = f"temp_intro_{index}.mp4"
     intro_srt = f"temp_hook_{index}.srt"
+    bg_image = f"temp_bg_{index}.jpg"
 
     # 1. Generate Voice (edge-tts)
     voice = "id-ID-ArdiNeural" if language == "id" else "en-US-ChristopherNeural" 
@@ -128,12 +171,26 @@ def generate_intro_video(hook_text: str, index: int, language: str = "en") -> st
     except:
         duration = 4.0 # Fallback
 
-    # 2. Generate Intro Video from visual background
-    # Omit avatar.png use a very clean, premium slate-dark background
-    video_input_args = ["-f", "lavfi", "-i", "color=c=#0f172a:s=720x1280:d=10"]
-    
-    # Simply format the background, subtitles will be heavily burned on top of it shortly after
-    filter_complex = "[0:v]format=yuv420p[v]"
+    # 2. Extract background image if possible
+    has_custom_bg = False
+    if source_video_path and os.path.exists(source_video_path):
+        has_custom_bg = extract_representative_frame(source_video_path, bg_image)
+
+    # 3. Generate Intro Video from visual background
+    # Omit avatar.png use a very clean, premium slate-dark background or extracted frame
+    if has_custom_bg:
+        # Glassmorphism effect: Scale to 9:16 (fill), Blur, Dark Overlay
+        # [0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,boxblur=20:5,format=yuv420p[bg];
+        # drawbox=y=0:color=black@0.6:t=fill[v]
+        video_input_args = ["-loop", "1", "-t", str(duration + 0.5), "-i", bg_image]
+        filter_complex = (
+            "[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,"
+            "format=yuv420p[bg];"
+            "[bg]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.45:t=fill[v]"
+        )
+    else:
+        video_input_args = ["-f", "lavfi", "-i", f"color=c=#0f172a:s=720x1280:d={duration + 0.5}"]
+        filter_complex = "[0:v]format=yuv420p[v]"
 
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
@@ -175,7 +232,7 @@ def generate_intro_video(hook_text: str, index: int, language: str = "en") -> st
         os.rename(intro_no_sub, intro_with_sub)
 
     # Cleanup intermediate files
-    for path in [audio_file, intro_no_sub, intro_srt]:
+    for path in [audio_file, intro_no_sub, intro_srt, bg_image]:
          if os.path.exists(path):
             os.remove(path)
 
