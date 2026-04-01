@@ -38,7 +38,13 @@ def generate_crop_coordinates(video_path, target_width_ratio=9 / 16, sample_rate
     raw_x_centers = []
     frame_idx = 0
     current_center = width / 2
+    last_best_x = width / 2
+    persistence_count = 0
+    candidate_best_x = None
     any_face_detected = False
+    
+    # Regional Activity Detection
+    prev_gray_small = None
 
     while cap.isOpened():
         ret, frame = cap.read()
@@ -56,45 +62,68 @@ def generate_crop_coordinates(video_path, target_width_ratio=9 / 16, sample_rate
             gray = cv2.equalizeHist(gray)  # improves detection in dark frames
 
             best_x = None
-            largest_area = 0
-
-            # Frontal detection
-            faces_front = face_cascade_front.detectMultiScale(
-                gray, scaleFactor=1.1, minNeighbors=4, minSize=(40, 40)
-            )
+            max_score = 0
+            
+            # Combine all detections (front, profile, profile-flipped)
+            all_faces = [] # (x, y, w, h, area)
+            faces_front = face_cascade_front.detectMultiScale(gray, 1.1, 4, minSize=(40, 40))
             for (x, y, w, h) in faces_front:
-                area = w * h
-                if area > largest_area:
-                    largest_area = area
-                    best_x = (x + w / 2) / scale  # scale back to original coords
-
-            # Profile detection (only if frontal found nothing large enough)
-            if largest_area < (40 * 40):
-                faces_profile = face_cascade_profile.detectMultiScale(
-                    gray, scaleFactor=1.1, minNeighbors=4, minSize=(40, 40)
-                )
+                all_faces.append((x, y, w, h, w * h))
+            
+            if not all_faces or max([f[4] for f in all_faces], default=0) < (40*40):
+                faces_profile = face_cascade_profile.detectMultiScale(gray, 1.1, 4, minSize=(40, 40))
                 for (x, y, w, h) in faces_profile:
-                    area = w * h
-                    if area > largest_area:
-                        largest_area = area
-                        best_x = (x + w / 2) / scale
+                    all_faces.append((x, y, w, h, w * h))
+                    
+                gray_flip = cv2.flip(gray, 1)
+                faces_flip = face_cascade_profile.detectMultiScale(gray_flip, 1.1, 4, minSize=(40, 40))
+                for (x, y, w, h) in faces_flip:
+                    all_faces.append((int(width * scale) - (x + w), y, w, h, w * h))
 
-                # Also try flipped for right-facing profiles
-                if best_x is None:
-                    gray_flip = cv2.flip(gray, 1)
-                    faces_flip = face_cascade_profile.detectMultiScale(
-                        gray_flip, scaleFactor=1.1, minNeighbors=4, minSize=(40, 40)
-                    )
-                    for (x, y, w, h) in faces_flip:
-                        area = w * h
-                        if area > largest_area:
-                            largest_area = area
-                            # Mirror x back
-                            best_x = (int(width * scale) - (x + w / 2)) / scale
+            for (x, y, w, h, f_area) in all_faces:
+                fx = (x + w/2) / scale
+                dist = abs(fx - last_best_x)
+                # Boost faces close to the previous focus
+                proximity_boost = 1.3 if dist < (width * 0.15) else 1.0
+                
+                # Regional Activity calculation (mouth/head movement)
+                activity_score = 1.0
+                if prev_gray_small is not None:
+                    y1, y2 = max(0, y), min(gray.shape[0], y+h)
+                    x1, x2 = max(0, x), min(gray.shape[1], x+w)
+                    
+                    curr_roi = gray[y1:y2, x1:x2]
+                    prev_roi = prev_gray_small[y1:y2, x1:x2]
+                    
+                    if curr_roi.shape == prev_roi.shape and curr_roi.size > 0:
+                        diff = cv2.absdiff(curr_roi, prev_roi)
+                        activity = np.mean(diff)
+                        # Boost score by up to 60% for high motion
+                        activity_score = 1.0 + min(0.6, activity / 15.0)
+
+                score = f_area * proximity_boost * activity_score
+                
+                if score > max_score:
+                    max_score = score
+                    best_x = fx
+
+            prev_gray_small = gray.copy()
 
             if best_x is not None:
-                current_center = best_x
                 any_face_detected = True
+                # SWITCHING LOGIC: We need to see a face "win" for multiple samples before jumping
+                if candidate_best_x is not None and abs(best_x - candidate_best_x) < (width * 0.05):
+                    persistence_count += 1
+                else:
+                    candidate_best_x = best_x
+                    persistence_count = 1
+                
+                if persistence_count >= 4:
+                    current_center = best_x
+                    last_best_x = best_x
+                elif abs(best_x - last_best_x) < (width * 0.05):
+                    current_center = best_x
+                    last_best_x = best_x
 
         bounded_center = max(min_x_center, min(current_center, max_x_center))
         raw_x_centers.append(bounded_center)
