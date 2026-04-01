@@ -13,7 +13,7 @@ app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -150,12 +150,25 @@ async def get_status(task_id: str):
 @app.post("/api/upload_youtube")
 def upload_youtube_endpoint(req: UploadRequest):
     import os
+    import pathlib
     from core.youtube_uploader import upload_to_youtube
     
-    # Map frontend /clips/... path to local filesystem
-    base_file = req.video_path.lstrip('/')
-    if not os.path.exists(base_file):
+    # Resolve the clips directory to an absolute path
+    CLIPS_DIR = pathlib.Path("clips").resolve()
+    
+    # Sanitize: take only the final filename component to prevent path traversal
+    # e.g. /clips/clip_abc123.mp4 -> clip_abc123.mp4 -> clips/clip_abc123.mp4
+    requested = pathlib.Path(req.video_path.lstrip('/'))
+    safe_file = (CLIPS_DIR / requested.name).resolve()
+    
+    # Ensure the resolved path is still inside the clips directory
+    if not str(safe_file).startswith(str(CLIPS_DIR) + os.sep) and safe_file != CLIPS_DIR:
+        raise HTTPException(status_code=400, detail="Invalid file path.")
+    
+    if not safe_file.exists():
         raise HTTPException(status_code=404, detail="Video file not found locally")
+    
+    base_file = str(safe_file)
         
     # Extract tags natively from hashtags in caption
     tags = [t.strip('#').replace(',', '') for t in req.description.split() if t.startswith('#')]

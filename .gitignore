@@ -59,7 +59,10 @@ models/
 
 # Test files
 test.py
+test_*.py
 debug_*.py
 
 
-*.json
+# Credentials — never commit these
+client_secret.json
+token.json
