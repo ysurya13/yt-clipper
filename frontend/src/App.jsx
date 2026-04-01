@@ -19,6 +19,7 @@ function App() {
   const [generatedClips, setGeneratedClips] = useState([])
   const [uploadStatus, setUploadStatus] = useState({})
   const [uploadVisibility, setUploadVisibility] = useState({})
+  const [downloading, setDownloading] = useState({})
 
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60)
@@ -49,6 +50,48 @@ function App() {
     } catch (err) {
       alert('Error uploading: ' + err)
       setUploadStatus(prev => ({ ...prev, [vidUrl]: 'failed' }))
+    }
+  }
+
+  const handleDownload = async (vidUrl, title) => {
+    const filename = vidUrl.split('/').pop() || 'clip.mp4'
+    setDownloading(prev => ({ ...prev, [vidUrl]: true }))
+    try {
+      const res = await fetch(`http://localhost:8000${vidUrl}`)
+      if (!res.ok) throw new Error('Network error')
+      const blob = await res.blob()
+
+      // Use File System Access API for a native "Save As" dialog (Chrome/Edge)
+      if (window.showSaveFilePicker) {
+        try {
+          const fileHandle = await window.showSaveFilePicker({
+            suggestedName: filename,
+            types: [{ description: 'MP4 Video', accept: { 'video/mp4': ['.mp4'] } }],
+          })
+          const writable = await fileHandle.createWritable()
+          await writable.write(blob)
+          await writable.close()
+          return // success — done
+        } catch (pickerErr) {
+          // User cancelled the dialog — don't show error, just stop
+          if (pickerErr.name === 'AbortError') return
+          // Any other error: fall through to classic download
+        }
+      }
+
+      // Fallback: silent download to default Downloads folder (Firefox/Safari)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      alert('Download failed: ' + err.message)
+    } finally {
+      setDownloading(prev => ({ ...prev, [vidUrl]: false }))
     }
   }
 
@@ -334,7 +377,7 @@ function App() {
                               <div className="clip-thumb-wrap">
                                 <video
                                   src={`http://localhost:8000${vidUrl}`}
-                                  preload="none"
+                                  preload="metadata"
                                   className="clip-thumb-video"
                                   muted
                                   playsInline
@@ -346,19 +389,26 @@ function App() {
 
                             {/* Title */}
                             <td className="clip-td-title">
-                              <span className="clip-title-text">{title}</span>
+                              {title}
                             </td>
 
                             {/* Caption */}
                             <td className="clip-td-caption">
-                              <span className="clip-caption-text">{caption}</span>
+                              {caption}
                             </td>
 
                             {/* Download */}
                             <td className="clip-td-action">
-                              <a href={`http://localhost:8000${vidUrl}`} download className="tbl-btn tbl-btn-download">
-                                <Download size={13} /> Download
-                              </a>
+                              <button
+                                onClick={() => handleDownload(vidUrl, title)}
+                                disabled={downloading[vidUrl]}
+                                className="tbl-btn tbl-btn-download"
+                              >
+                                {downloading[vidUrl]
+                                  ? <><Loader size={13} className="spinner" /> Saving…</>
+                                  : <><Download size={13} /> Download</>
+                                }
+                              </button>
                             </td>
 
                             {/* Visibility */}

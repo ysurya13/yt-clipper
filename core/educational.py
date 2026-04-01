@@ -3,14 +3,15 @@ import subprocess
 from openai import OpenAI
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(override=True)
 
 def generate_social_media_metadata(transcript: str, language: str = "en", video_context: str = "") -> dict:
     """Generate viral Title and Caption based on the transcript using OpenAI."""
     api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key or not transcript.strip():
+    # Fall back only when we have nothing useful to generate from
+    if not api_key or (not transcript.strip() and not video_context.strip()):
         return {
-            "title": "Viral Hook!" if language == "en" else "Video Viral!", 
+            "title": "Viral Hook!" if language == "en" else "Video Viral!",
             "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
         }
 

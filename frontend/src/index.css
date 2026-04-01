@@ -430,29 +430,27 @@ body {
 }
 
 /* Title */
-.clip-td-title { max-width: 200px; }
-.clip-title-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+.clip-td-title { max-width: 220px; }
+.clips-table td.clip-td-title {
   font-weight: 600;
   color: var(--text-main);
-  line-height: 1.4;
+  line-height: 1.5;
+  word-break: break-word;
+  white-space: normal;
+  user-select: text;
+  cursor: text;
 }
 
 /* Caption */
-.clip-td-caption { max-width: 260px; }
-.clip-caption-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+.clip-td-caption { max-width: 280px; }
+.clips-table td.clip-td-caption {
   color: var(--text-muted);
-  line-height: 1.4;
-  font-size: 0.8rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  word-break: break-word;
+  white-space: pre-wrap;
+  user-select: text;
+  cursor: text;
 }
 
 /* Action cells */
