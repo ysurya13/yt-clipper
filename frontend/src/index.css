@@ -430,7 +430,7 @@ body {
 }
 
 /* Title */
-.clip-td-title { max-width: 220px; }
+.clip-td-title { max-width: 350px; }
 .clips-table td.clip-td-title {
   font-weight: 600;
   color: var(--text-main);
@@ -442,7 +442,7 @@ body {
 }
 
 /* Caption */
-.clip-td-caption { max-width: 280px; }
+.clip-td-caption { max-width: 500px; }
 .clips-table td.clip-td-caption {
   color: var(--text-muted);
   font-size: 0.82rem;
@@ -454,9 +454,15 @@ body {
 }
 
 /* Action cells */
-.clip-td-action {
-  white-space: nowrap;
-  width: 130px;
+.clip-td-action-cell {
+  width: 180px;
+  vertical-align: middle;
+}
+
+.clip-td-actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
 }
 
 /* Shared button base */

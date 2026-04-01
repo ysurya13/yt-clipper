@@ -354,9 +354,7 @@ function App() {
                         <th>Preview</th>
                         <th>Title</th>
                         <th>Caption</th>
-                        <th>Download</th>
-                        <th>Visibility</th>
-                        <th>YouTube</th>
+                        <th className="text-center">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -397,54 +395,53 @@ function App() {
                               {caption}
                             </td>
 
-                            {/* Download */}
-                            <td className="clip-td-action">
-                              <button
-                                onClick={() => handleDownload(vidUrl, title)}
-                                disabled={downloading[vidUrl]}
-                                className="tbl-btn tbl-btn-download"
-                              >
-                                {downloading[vidUrl]
-                                  ? <><Loader size={13} className="spinner" /> Saving…</>
-                                  : <><Download size={13} /> Download</>
-                                }
-                              </button>
-                            </td>
-
-                            {/* Visibility */}
-                            <td className="clip-td-action">
-                              <select
-                                value={uploadVisibility[vidUrl] || 'private'}
-                                onChange={(e) => setUploadVisibility(prev => ({ ...prev, [vidUrl]: e.target.value }))}
-                                disabled={isUploading || isLive}
-                                className="tbl-select"
-                              >
-                                <option value="private">🔒 Private</option>
-                                <option value="unlisted">🔗 Unlisted</option>
-                                <option value="public">🌍 Public</option>
-                              </select>
-                            </td>
-
-                            {/* Upload / Status */}
-                            <td className="clip-td-action">
-                              {isLive ? (
-                                <a href={status} target="_blank" rel="noreferrer" className="tbl-btn tbl-btn-live">
-                                  <CheckCircle size={13} /> Live ↗
-                                </a>
-                              ) : (
+                            {/* Action Stack */}
+                            <td className="clip-td-action-cell">
+                              <div className="clip-td-actions-stack">
+                                {/* Download */}
                                 <button
-                                  onClick={() => handleYoutubeUpload(vidUrl, title, caption)}
-                                  disabled={isUploading}
-                                  className={`tbl-btn ${isFailed ? 'tbl-btn-retry' : 'tbl-btn-upload'}`}
+                                  onClick={() => handleDownload(vidUrl, title)}
+                                  disabled={downloading[vidUrl]}
+                                  className="tbl-btn tbl-btn-download"
                                 >
-                                  {isUploading
-                                    ? <><Loader size={13} className="spinner" /> Uploading…</>
-                                    : isFailed
-                                      ? <>↺ Retry</>
-                                      : <><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8zM9.7 15.5V8.5l6.3 3.5-6.3 3.5z"/></svg> Upload</>
+                                  {downloading[vidUrl]
+                                    ? <><Loader size={13} className="spinner" /> Saving…</>
+                                    : <><Download size={13} /> Download</>
                                   }
                                 </button>
-                              )}
+
+                                {/* Visibility */}
+                                <select
+                                  value={uploadVisibility[vidUrl] || 'private'}
+                                  onChange={(e) => setUploadVisibility(prev => ({ ...prev, [vidUrl]: e.target.value }))}
+                                  disabled={isUploading || isLive}
+                                  className="tbl-select"
+                                >
+                                  <option value="private">🔒 Private</option>
+                                  <option value="unlisted">🔗 Unlisted</option>
+                                  <option value="public">🌍 Public</option>
+                                </select>
+
+                                {/* Upload / Status */}
+                                {isLive ? (
+                                  <a href={status} target="_blank" rel="noreferrer" className="tbl-btn tbl-btn-live">
+                                    <CheckCircle size={13} /> Live ↗
+                                  </a>
+                                ) : (
+                                  <button
+                                    onClick={() => handleYoutubeUpload(vidUrl, title, caption)}
+                                    disabled={isUploading}
+                                    className={`tbl-btn ${isFailed ? 'tbl-btn-retry' : 'tbl-btn-upload'}`}
+                                  >
+                                    {isUploading
+                                      ? <><Loader size={13} className="spinner" /> Uploading…</>
+                                      : isFailed
+                                        ? <>↺ Retry</>
+                                        : <><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8zM9.7 15.5V8.5l6.3 3.5-6.3 3.5z"/></svg> Upload</>
+                                    }
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         )

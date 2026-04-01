@@ -23,7 +23,8 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
         prompt = (
             "Anda adalah admin media sosial (TikTok, Instagram, YouTube Shorts) yang ahli membuat video viral. "
             "Baca konteks video YouTube asli dan transkrip cuplikan pendek ini lalu buatkan:\n"
-            "1. 'title': Judul sangat menarik bergaya clickbait wajar yang relevan (Maks 10 kata)\n"
+            "1. 'title': Judul sangat menarik bergaya clickbait wajar yang relevan (Maks 10 kata) lengkapi dengan hashtag relevan.\n"
+            "Contoh title:Radit baru ngeh kalau istrinya ternyata … , Om Ded: “Engga Makasih Dah” emoticon, PERKARA NAMA DEDDY DIBUAT KESAL INDRA FRIMAWAN #shorts #podcast #deddycorbuzier #indrafrimawan, katanya adu akting kok beneran sih 😭 #podcast #shortvideo, Podcast Indonesia – Kalian kalau mabuk gimana guys ❓ / #shorts #dedycorbuzier, Uus ngerjain editor nya wendi #shorts #podcast #wendicagur, Untuk Kamu yang Sedang Dikecewakan Dunia, Coba Dengerin Ini!\n"
             "2. 'caption': Caption yang menarik berdasarkan *video context* dicampur *clip transcript*, lengkapi dengan 3-5 hashtag.\n"
             "Penting: Jangan memasukkan kata 'title:' atau 'caption:' ke dalam teks hasilnya. Cukup nilai string murni saja.\n"
             "Keluarkan respons dalam format JSON murni dengan persis dua kunci yaitu 'title' dan 'caption'.\n\n"
@@ -33,7 +34,7 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
         prompt = (
             "You are an expert Social Media Manager for TikTok, Instagram Reels, and YouTube Shorts. "
             "Using the original YouTube video context and this specific short clip transcript, generate:\n"
-            "1. 'title': A highly engaging, viral-style title tightly related to the context (Max 10 words)\n"
+            "1. 'title': A highly engaging, viral-style title tightly related to the context (Max 10 words) with relevant hashtag\n"
             "2. 'caption': A short engaging caption driving curiosity based on the original video context and clip transcript, including 3-5 relevant hashtags.\n"
             "Important: Do not include the words 'title:' or 'caption:' inside the actual string values.\n"
             "Output the response in strict JSON format containing exactly two keys: 'title' and 'caption'.\n\n"
@@ -69,9 +70,9 @@ def generate_educational_hook(transcript: str, language: str = "en", video_conte
     if language == "id":
         prompt = (
             "Anda adalah editor YouTube Shorts viral. Bacalah konteks video YouTube asli dan cuplikan transkrip berikut. "
-            "Buat SATU kalimat (maksimal 20 kata) berbahasa Indonesia yang sangat menarik sebagai 'Context Hook'. "
-            "Hook harus sangat terhubung secara emosional atau logis dengan Konteks Video Utama AND Transkrip Cuplikan. "
-            "Mulailah dengan sesuatu yang memicu rasa ingin tahu "
+            "Buat SATU kalimat (maksimal 10 kata) berbahasa Indonesia santai yang sangat menarik sebagai Context Hook. "
+            "Hook harus sangat terhubung secara emosional atau logis dengan Konteks Video Utama DAN Transkrip Cuplikan. "
+            "Mulailah dengan sesuatu yang memicu rasa penasaran "
             "Penting: Jangan sertakan tanda kutip atau narasi tambahan, murni hanya kalimat hook saja.\n\n"
             f"Konteks Video Utama:\n{video_context}\n\nTranskrip Cuplikan:\n{transcript}"
         )
@@ -79,7 +80,7 @@ def generate_educational_hook(transcript: str, language: str = "en", video_conte
         prompt = (
             "You are an expert viral YouTube Shorts and TikTok editor. "
             "Read the original YouTube video context and the specific clip transcript snippet. "
-            "Generate exactly ONE sentence (maximum 20 words) that serves as an highly-engaging 'Educational Context' hook. "
+            "Generate exactly ONE sentence (maximum 10 words) that serves as an highly-engaging Context Hook "
             "The hook MUST logically bridge the original Video Context with the specific clip's transcript. "
             "Start with something punchy."
             "Do not include quotes or surrounding text. Just the hook.\n\n"
