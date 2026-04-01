@@ -45,10 +45,13 @@ def get_duration(video_id):
     return 3600
 
 def get_heatmap_data(video_id, min_score=0.40, max_duration=60):
+    # android player_client bypass is intentional HERE (metadata only).
+    # It's needed to bypass bot detection for heatmap data.
+    # Do NOT use it for download_segment — it caps quality to 360p.
     cmd = [
         sys.executable, "-m", "yt_dlp",
         "--dump-json", "--quiet", "--no-warnings",
-        "--extractor-args", "youtube:player_client=android", # Bot Bypass
+        "--extractor-args", "youtube:player_client=android",
         f"https://www.youtube.com/watch?v={video_id}"
     ]
     
@@ -103,19 +106,50 @@ def get_heatmap_data(video_id, min_score=0.40, max_duration=60):
     return results
 
 def download_segment(video_id, start, end, temp_file):
-    cmd_download = [
+    """
+    Download a specific segment using yt-dlp's native --download-sections.
+
+    KEY: Do NOT use `--extractor-args youtube:player_client=android` here.
+    The android client only serves a single 360p combined stream and blocks
+    DASH (separate high-quality video + audio). Without it, yt-dlp selects
+    the best available stream (1080p AV1/VP9 + high-bitrate Opus/AAC).
+
+    Falls back to Safari cookies if YouTube bot-blocks the download.
+    """
+    t_start = max(0, int(start))
+    t_end = int(end) + 1  # +1s buffer so the clip isn't trimmed short
+
+    base_cmd = [
         sys.executable, "-m", "yt_dlp",
         "--force-ipv4", "--quiet", "--no-warnings",
-        "--downloader", "ffmpeg",
-        "--downloader-args", f"ffmpeg_i:-ss {start} -to {end} -hide_banner -loglevel error",
-        "--extractor-args", "youtube:player_client=android", # Bot Bypass
-        "-f", "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+        # Native section download — handles multi-stream DASH seeks correctly
+        "--download-sections", f"*{t_start}-{t_end}",
+        # Best quality <=1080p, any codec (AV1/VP9 usually beats H.264 on YT)
+        "-f", (
+            "bestvideo[height<=1080]+bestaudio/"
+            "bestvideo[height<=720]+bestaudio/"
+            "best[height<=1080]/best"
+        ),
+        "--merge-output-format", "mp4",
         "-o", temp_file,
-        f"https://youtu.be/{video_id}"
+        f"https://youtu.be/{video_id}",
     ]
+
     try:
-        subprocess.run(cmd_download, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        result = subprocess.run(base_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if os.path.exists(temp_file):
+            return True
+    except subprocess.CalledProcessError as e:
+        print(f"Download attempt 1 failed, trying Safari cookies fallback...")
+        print(f"Error: {e.stderr[-300:]}")
+
+    # Fallback: try with Safari browser cookies (avoids bot detection)
+    fallback_cmd = base_cmd.copy()
+    # Insert cookies args after the first 4 elements
+    fallback_cmd[4:4] = ["--cookies-from-browser", "safari"]
+    try:
+        subprocess.run(fallback_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         return os.path.exists(temp_file)
     except subprocess.CalledProcessError as e:
-        print(f"Download failed: {e.stderr}")
+        print(f"Download failed (both attempts): {e.stderr[-300:]}")
         return False
