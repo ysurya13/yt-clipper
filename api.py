@@ -61,6 +61,7 @@ def process_segments_background(task_id: str, req: ProcessRequest):
         video_context = get_video_context(video_id)
         
         generated_clips = []
+        failed_clips = []
         total_clips = len(req.segments)
         
         for idx, segment in enumerate(req.segments, start=1):
@@ -72,25 +73,41 @@ def process_segments_background(task_id: str, req: ProcessRequest):
             # Convert python Pydantic model to dictionary expected by proses_satu_clip
             item = {"start": segment.start, "duration": segment.duration, "score": segment.score}
             
-            result = proses_satu_clip(
-                video_id, item, clip_index, total_duration, 
-                req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language, req.add_education_intro, req.hook_language, video_context
-            )
-            
-            if isinstance(result, tuple) and result[0]:
-                meta = result[1] or {}
-                generated_clips.append({
-                    "video": f"/clips/clip_{clip_index}.mp4",
-                    "title": meta.get("title", f"Clip {idx}"),
-                    "caption": meta.get("caption", "#shorts")
-                })
-            else:
-                tasks[task_id] = {"status": "error", "message": f"Failed to generate clip {idx}."}
-                return
+            try:
+                result = proses_satu_clip(
+                    video_id, item, clip_index, total_duration, 
+                    req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language, req.add_education_intro, req.hook_language, video_context
+                )
+                
+                if isinstance(result, tuple) and result[0]:
+                    meta = result[1] or {}
+                    generated_clips.append({
+                        "video": f"/clips/clip_{clip_index}.mp4",
+                        "title": meta.get("title", f"Clip {idx}"),
+                        "caption": meta.get("caption", "#shorts")
+                    })
+                    # Update task with latest successful clip immediately
+                    tasks[task_id]["clips"] = generated_clips
+                else:
+                    print(f"❌ Clip {idx} failed to generate. Skipping.")
+                    failed_clips.append(idx)
+            except Exception as clip_err:
+                print(f"❌ Clip {idx} threw an exception: {clip_err}. Skipping.")
+                failed_clips.append(idx)
+        
+        if not generated_clips:
+            tasks[task_id] = {"status": "error", "message": "All clips failed to generate. Please try again.", "clips": []}
+            return
+        
+        success_count = len(generated_clips)
+        fail_count = len(failed_clips)
+        summary = f"{success_count} clip(s) generated successfully!"
+        if fail_count > 0:
+            summary += f" ({fail_count} clip(s) failed and were skipped.)"
         
         tasks[task_id] = {
             "status": "completed", 
-            "message": "All clips generated successfully!",
+            "message": summary,
             "video_url": None, # Kept for backwards compatibility 
             "clips": generated_clips
         }
