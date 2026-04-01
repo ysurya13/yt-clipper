@@ -81,8 +81,9 @@ def process_segments_background(task_id: str, req: ProcessRequest):
                 
                 if isinstance(result, tuple) and result[0]:
                     meta = result[1] or {}
+                    filename = meta.get("filename", f"clip_{clip_index}.mp4")
                     generated_clips.append({
-                        "video": f"/clips/clip_{clip_index}.mp4",
+                        "video": f"/clips/{filename}",
                         "title": meta.get("title", f"Clip {idx}"),
                         "caption": meta.get("caption", "#shorts")
                     })
@@ -180,7 +181,26 @@ def upload_youtube_endpoint(req: UploadRequest):
     if success:
         return {"status": "success", "video_id": result, "link": f"https://youtube.com/shorts/{result}"}
     else:
-        raise HTTPException(status_code=500, detail=f"Upload Failed: {result}")
+        # Try to parse a friendly message from the YouTube API error body
+        friendly = str(result)
+        try:
+            import json as _json
+            err_body = _json.loads(result) if isinstance(result, (str, bytes)) else {}
+            reason = err_body.get("error", {}).get("errors", [{}])[0].get("reason", "")
+            message = err_body.get("error", {}).get("message", "")
+            reason_map = {
+                "uploadLimitExceeded": (
+                    "YouTube upload limit reached. Your account has hit the daily video upload cap. "
+                    "Verify your account at youtube.com/verify or wait 24 hours (resets at midnight PT)."
+                ),
+                "forbidden": "YouTube rejected the upload (forbidden). Check your OAuth scopes include youtube.upload.",
+                "quotaExceeded": "YouTube API quota exhausted (10,000 units/day). Wait until midnight PT or request a quota increase in Google Cloud Console.",
+                "invalidVideoFile": "The video file was rejected by YouTube as invalid.",
+            }
+            friendly = reason_map.get(reason, message or friendly)
+        except Exception:
+            pass
+        raise HTTPException(status_code=500, detail=f"Upload Failed: {friendly}")
 
 # To serve clips locally
 from fastapi.staticfiles import StaticFiles

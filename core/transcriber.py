@@ -25,7 +25,11 @@ def _transcribe_elevenlabs(api_key, video_file, subtitle_file, language_mode):
         response = requests.post(url, headers=headers, files=files, data=data)
         
     if response.status_code != 200:
-        return False, ""
+        try:
+            err_detail = response.json()
+        except Exception:
+            err_detail = response.text
+        return False, "", response.status_code, err_detail
         
     res_json = response.json()
     full_text = res_json.get("text", "")
@@ -52,23 +56,23 @@ def _transcribe_elevenlabs(api_key, video_file, subtitle_file, language_mode):
             f.write(f"{format_timestamp(st)} --> {format_timestamp(et)}\n")
             f.write(f"{txt}\n\n")
             
-    return True, full_text.strip()
+    return True, full_text.strip(), 200, None
 
 def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id"):
     try:
         from dotenv import load_dotenv
-        load_dotenv()
+        load_dotenv(override=True)
         
         eleven_key = os.getenv("ELEVENLABS_API_KEY")
         if eleven_key:
             print("ElevenLabs API Key found. Attempting Cloud STT...")
             try:
-                success, full_text = _transcribe_elevenlabs(eleven_key, video_file, subtitle_file, language_mode)
+                success, full_text, status_code, err_detail = _transcribe_elevenlabs(eleven_key, video_file, subtitle_file, language_mode)
                 if success:
                     print("  -> ElevenLabs transcription complete.")
                     return True, full_text
                 else:
-                    print("  -> ElevenLabs transcription failed (possibly empty credits). Falling back to faster-whisper.")
+                    print(f"  -> ElevenLabs transcription failed (HTTP {status_code}): {err_detail}. Falling back to faster-whisper.")
             except Exception as e:
                 print(f"  -> ElevenLabs request error: {e}. Falling back to faster-whisper.")
 

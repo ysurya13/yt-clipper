@@ -1,5 +1,6 @@
 import os
 import sys
+import re
 import warnings
 
 # Disable annoying warnings
@@ -20,6 +21,14 @@ TOP_HEIGHT = 960
 BOTTOM_HEIGHT = 320
 WHISPER_MODEL = "tiny"
 
+def slugify(text, max_len=50):
+    """Convert an AI-generated title to a safe, readable filename slug."""
+    text = text.lower().strip()
+    text = re.sub(r'[^\w\s-]', '', text)   # remove special chars
+    text = re.sub(r'[\s_]+', '-', text)     # spaces/underscores → dash
+    text = re.sub(r'-+', '-', text)          # collapse multiple dashes
+    return text[:max_len].strip('-')
+
 def check_dependencies():
     import shutil
     if not shutil.which("ffmpeg"):
@@ -39,7 +48,8 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
     temp_file = f"temp_raw_{index}.mp4"
     cropped_file = f"temp_cropped_{index}.mp4"
     subtitle_file = f"temp_{index}.srt"
-    output_file = os.path.join(OUTPUT_DIR, f"clip_{index}.mp4")
+    # output_file is determined later once we have the AI title
+    output_file = os.path.join(OUTPUT_DIR, f"clip_{index}.mp4")  # temp fallback
 
     print(f"\n[Clip {index}] Processing segment ({int(start)}s - {int(end)}s, padding {PADDING}s)")
 
@@ -109,14 +119,23 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
         else:
             os.rename(cropped_file, output_file)
 
-        print(f"✅ Clip {index} successfully generated at {output_file}.")
+        # Generate AI metadata first so we can name the file after the title
         try:
             from core.educational import generate_social_media_metadata
             meta = generate_social_media_metadata(transcribed_text, language=hook_language, video_context=video_context)
         except Exception as e:
             print(f"Error generating metadata: {e}")
             meta = {"title": f"Clip {index}", "caption": "#shorts"}
-            
+
+        # Rename output file to title-based slug
+        title_slug = slugify(meta.get("title", f"clip-{index}"))
+        named_file = os.path.join(OUTPUT_DIR, f"{title_slug}_{index}.mp4")
+        if os.path.exists(output_file):
+            os.rename(output_file, named_file)
+            output_file = named_file
+
+        meta["filename"] = os.path.basename(output_file)
+        print(f"✅ Clip {index} saved as '{meta['filename']}'.")
         return True, meta
 
     except Exception as e:
