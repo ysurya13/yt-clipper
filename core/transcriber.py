@@ -85,19 +85,51 @@ def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id")
         from dotenv import load_dotenv
         load_dotenv(override=True)
         
-        eleven_key = os.getenv("ELEVENLABS_API_KEY")
-        if eleven_key:
-            print("ElevenLabs API Key found. Attempting Cloud STT...")
-            try:
-                success, full_text, status_code, err_detail = _transcribe_elevenlabs(eleven_key, video_file, subtitle_file, language_mode)
-                if success:
-                    print("  -> ElevenLabs transcription complete.")
-                    return True, full_text
-                else:
-                    print(f"  -> ElevenLabs transcription failed (HTTP {status_code}): {err_detail}. Falling back to faster-whisper.")
-            except Exception as e:
-                print(f"  -> ElevenLabs request error: {e}. Falling back to faster-whisper.")
+        # 1. Gather all ElevenLabs API Keys (Primary + Numbered fallbacks)
+        eleven_keys = []
+        primary_key = os.getenv("ELEVENLABS_API_KEY")
+        if primary_key:
+            eleven_keys.append(primary_key)
+        
+        # Look for numbered fallbacks: ELEVENLABS_API_KEY_1, _2, etc.
+        fallbacks = []
+        for k, v in os.environ.items():
+            if k.startswith("ELEVENLABS_API_KEY_") and v:
+                suffix = k.replace("ELEVENLABS_API_KEY_", "")
+                try:
+                    fallbacks.append((int(suffix), v))
+                except ValueError:
+                    fallbacks.append((999, v))
+        
+        fallbacks.sort(key=lambda x: x[0])
+        for _, val in fallbacks:
+            if val not in eleven_keys:
+                eleven_keys.append(val)
 
+        # 2. Attempt ElevenLabs Transcription with fallbacks
+        if eleven_keys:
+            print(f"Found {len(eleven_keys)} ElevenLabs API Key(s). Attempting Cloud STT...")
+            for i, key in enumerate(eleven_keys):
+                key_label = f"Key {i+1}" if i > 0 else "Primary Key"
+                print(f"  -> Trying ElevenLabs API ({key_label})...")
+                try:
+                    success, full_text, status_code, err_detail = _transcribe_elevenlabs(key, video_file, subtitle_file, language_mode)
+                    if success:
+                        print(f"  ✅ ElevenLabs transcription complete ({key_label}).")
+                        return True, full_text
+                    else:
+                        print(f"  ⚠️  ElevenLabs {key_label} failed (HTTP {status_code}): {err_detail}.")
+                        if i < len(eleven_keys) - 1:
+                            print("     Switching to next available key...")
+                        else:
+                            print("     All ElevenLabs keys exhausted.")
+                except Exception as e:
+                    print(f"  ❌ ElevenLabs request error ({key_label}): {e}")
+                    if i < len(eleven_keys) - 1:
+                        print("     Switching to next available key...")
+
+        # 3. Final Fallback to Faster-Whisper
+        print("Falling back to local faster-whisper model.")
         from faster_whisper import WhisperModel
         print(f"Loading and transcribing with model '{model_size}'...")
         model = WhisperModel(model_size, device="cpu", compute_type="int8")
