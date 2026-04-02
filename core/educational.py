@@ -26,7 +26,7 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
             "Anda adalah admin media sosial (TikTok, Instagram, YouTube Shorts) yang ahli membuat video viral. "
             "Baca konteks video YouTube asli dan transkrip cuplikan pendek ini lalu buatkan:\n"
             "1. 'title': Judul sangat menarik bergaya clickbait wajar yang relevan (Maks 10 kata) lengkapi dengan hashtag relevan.\n"
-            "Contoh title:Radit baru ngeh kalau istrinya ternyata … , Om Ded: “Engga Makasih Dah” emoticon, PERKARA NAMA DEDDY DIBUAT KESAL INDRA FRIMAWAN #shorts #podcast #deddycorbuzier #indrafrimawan, katanya adu akting kok beneran sih 😭 #podcast #shortvideo, Podcast Indonesia – Kalian kalau mabuk gimana guys ❓ / #shorts #dedycorbuzier, Uus ngerjain editor nya wendi #shorts #podcast #wendicagur, Untuk Kamu yang Sedang Dikecewakan Dunia, Coba Dengerin Ini!\n"
+            "Contoh title: Radit baru ngeh kalau istrinya ternyata … , Om Ded: “Engga Makasih Dah”, PERKARA NAMA DEDDY DIBUAT KESAL INDRA FRIMAWAN #shorts #podcast #deddycorbuzier #indrafrimawan, katanya adu akting kok beneran sih 😭 #podcast #shortvideo, Podcast Indonesia – Kalian kalau mabuk gimana guys ❓ / #shorts #dedycorbuzier, Uus ngerjain editor nya wendi #shorts #podcast #wendicagur, Untuk Kamu yang Sedang Dikecewakan Dunia, Coba Dengerin Ini!\n"
             "2. 'caption': Caption yang menarik berdasarkan *video context* dicampur *clip transcript*, lengkapi dengan 3-5 hashtag.\n"
             "Penting: Jangan memasukkan kata 'title:' atau 'caption:' ke dalam teks hasilnya. Cukup nilai string murni saja.\n"
             "Keluarkan respons dalam format JSON murni dengan persis dua kunci yaitu 'title' dan 'caption'.\n\n"
@@ -68,25 +68,28 @@ def generate_educational_hook(transcript: str, language: str = "en", video_conte
         return fallback_text
 
     client = OpenAI(api_key=api_key)
-    
+
+    # Hook prompt
     if language == "id":
         prompt = (
-            "Anda adalah editor YouTube Shorts viral. Bacalah konteks video YouTube asli dan cuplikan transkrip berikut. "
+            "Anda adalah editor YouTube Shorts viral. Bacalah cuplikan transkrip berikut. "
             "Buat SATU kalimat (maksimal 10 kata) berbahasa Indonesia santai yang sangat menarik sebagai Context Hook. "
-            "Hook harus sangat terhubung secara emosional atau logis dengan Konteks Video Utama DAN Transkrip Cuplikan. "
-            "Mulailah dengan sesuatu yang memicu rasa penasaran "
+            "Hook harus sangat terhubung secara emosional atau logis dengan Transkrip Cuplikan. "
+            "Mulailah dengan sesuatu yang memicu rasa penasaran."
+            "Contoh: Disiplin itu bukan soal semangat. Semangat itu bohong. | Satu keputusan kecil hari ini bisa mengubah 5 tahun ke depan kamu.| Harusnya ini hari paling bahagia gue. Harusnya. | Cara kamu nabung itu salah — dan hampir semua orang ngelakuin hal yang sama."
             "Penting: Jangan sertakan tanda kutip atau narasi tambahan, murni hanya kalimat hook saja.\n\n"
-            f"Konteks Video Utama:\n{video_context}\n\nTranskrip Cuplikan:\n{transcript}"
+            f"Transkrip Cuplikan:\n{transcript}"
         )
     else:
         prompt = (
             "You are an expert viral YouTube Shorts and TikTok editor. "
-            "Read the original YouTube video context and the specific clip transcript snippet. "
+            "Read the specific clip transcript snippet. "
             "Generate exactly ONE sentence (maximum 10 words) that serves as an highly-engaging Context Hook "
             "The hook MUST logically bridge the original Video Context with the specific clip's transcript. "
             "Start with something punchy."
+            "Example: Discipline isn't about motivation. Motivation is a lie. | One small decision today can change the next 5 years of your life.| This should have been my happiest day. It should have been. | The way you save money is wrong — and almost everyone does it the same way."
             "Do not include quotes or surrounding text. Just the hook.\n\n"
-            f"Original Video Context:\n{video_context}\n\nClip Transcript:\n{transcript}"
+            f"Clip Transcript:\n{transcript}"
         )
 
     try:
