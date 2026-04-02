@@ -392,7 +392,7 @@ def _build_ass_subtitles(
         # ✅ BIG TITLE STYLE (Maroon text, Yellow box)
         f.write(
             f"Style: Title,Arial Black,96,{COLOR_MAROON},&H000000FF,{COLOR_YELLOW},{COLOR_YELLOW},"
-            "1,0,0,0,100,100,3,0,3,30,0,5,40,40,0,1\n"
+            "1,0,0,0,100,100,3,0,3,30,0,4,80,40,100,1\n"
         )
 
         # Kinetic Style (unchanged)
@@ -479,7 +479,7 @@ def generate_intro_video(
     if source_video_path and os.path.exists(source_video_path):
         video_input = ["-ss", "0", "-t", str(total_dur), "-i", source_video_path]
         # Filter: Brighten and slight Contrast boost
-        filter_v = "eq=brightness=0.12:contrast=1.15:saturation=1.1,format=yuv420p"
+        filter_v = "eq=brightness=0.05:contrast=1.15:saturation=1.1,format=yuv420p"
         audio_map = "[0:a]volume=0.15[a_bg]; [1:a]volume=1.0[a_voice]; [a_bg][a_voice]amix=inputs=2:duration=first"
     else:
         video_input = ["-f", "lavfi", "-i", f"color=c=#0f172a:s=720x1280:d={total_dur}"]

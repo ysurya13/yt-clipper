@@ -65,7 +65,7 @@ def process_video_ffmpeg(input_file, output_file, mode, top_h=960, bot_h=320):
         crop_w = min(crop_w, width)
         crop_h = height
 
-    color_grade = "eq=contrast=1.05:saturation=1.15:gamma=1.02:brightness=0.01"
+    color_grade = "eq=contrast=1.05:saturation=1.15:gamma=1.02:brightness=-0.05"
 
     if mode == "default":
         # 1. crop 9:16 from centre  2. scale to 720x1280  3. colour grade
@@ -151,7 +151,7 @@ def process_video_dynamic_tracking(input_file, output_file):
         process_video_ffmpeg(input_file, output_file, "default")
         return
 
-    color_grade = "eq=contrast=1.05:saturation=1.15:gamma=1.02:brightness=0.01"
+    color_grade = "eq=contrast=1.05:saturation=1.15:gamma=1.02:brightness=-0.07"
 
     # ── Try pure FFmpeg overlay approach via a cropdetect script ────────────
     # For maximum compatibility, build an ffconcat / select expression.
