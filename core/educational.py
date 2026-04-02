@@ -103,7 +103,7 @@ def generate_educational_hook(transcript: str, language: str = "en", video_conte
         prompt = (
             "Anda adalah editor YouTube Shorts viral. Bacalah transkrip berikut.\n"
             "Tugas: Buat 'Visual Cue' dan 'TTS Hook' yang membuka 'Information Gap' (Curiosity).\n"
-            "Visual Cue: 2-4 kata besar, sangat clickbait, menantang rasa ingin tahu (contoh: 'RAHASIA TERSEMBUNYI', 'JANGAN SKIP INI').\n"
+            "Visual Cue: 4-7 kata besar, sangat clickbait, menantang rasa ingin tahu, spesifik clip video, gunakan nama tokoh yang ada di video (contoh: 'RAHASIA TERSEMBUNYI DR. TIRTA ...', 'JANGAN SKIP ILMU RADITYA DIKA INI...').\n"
             "TTS Hook: 1 kalimat (8-12 kata) yang membuat penonton harus menonton sampai habis untuk tahu jawabannya.\n"
             "Jangan meringkas; buatlah mereka bertanya-tanya.\n\n"
             "Format JSON: { \"visual_cue\": \"...\", \"tts_hook\": \"...\" }\n\n"
@@ -113,7 +113,7 @@ def generate_educational_hook(transcript: str, language: str = "en", video_conte
         prompt = (
             "You are a viral YouTube Shorts editor expert at psychological hooks.\n"
             "Task: Create a 'Visual Cue' and a 'TTS Hook' that opens an 'Information Gap'.\n"
-            "Visual Cue: 2-4 punchy, bold words for a screen title (e.g., 'THE HIDDEN TRUTH', 'WATCH UNTIL END').\n"
+            "Visual Cue: 4-7 punchy, bold words for a screen title, specific clip video, use the name of the person in the video (e.g., 'THE HIDDEN TRUTH DR. TIRTA...', 'FIND OUT WHY ANDREW TATE ...').\n"
             "TTS Hook: 1 sentence (8-12 words) that creates high curiosity or a challenge.\n"
             "Example transformation: 'Joe Rogan talks about aliens' -> 'Why Joe Rogan is terrified of this specific planet.'\n"
             "Do NOT summarize; open a question in the viewer's mind.\n\n"
@@ -142,17 +142,134 @@ def _cleanup(*paths: str) -> None:
 
 
 
-async def _generate_tts_with_boundaries(text: str, voice: str, audio_path: str):
-    """Generate TTS audio and collect word-boundary events for kinetic captions."""
-    communicate = edge_tts.Communicate(text, voice)
-    submaker = edge_tts.SubMaker()
-    with open(audio_path, "wb") as f:
-        async for chunk in communicate.stream():
-            if chunk["type"] == "audio":
-                f.write(chunk["data"])
-            elif chunk["type"] == "WordBoundary":
-                submaker.feed(chunk)
-    return submaker
+def _get_elevenlabs_keys() -> list:
+    """Gather ElevenLabs key dedicated for TTS only."""
+    keys = []
+    tts_key = os.getenv("ELEVENLABS_API_TTS")
+    if tts_key:
+        keys.append(tts_key)
+    return keys
+
+
+def _get_elevenlabs_male_voice(api_key: str) -> str:
+    """Fetch the first male voice ID available from ElevenLabs."""
+    import requests
+    url = "https://api.elevenlabs.io/v1/voices"
+    headers = {"xi-api-key": api_key}
+    try:
+        response = requests.get(url, headers=headers)
+        if response.status_code == 200:
+            voices = response.json().get("voices", [])
+            # Priority 1: Male voice
+            for v in voices:
+                if v.get("labels", {}).get("gender") == "male":
+                    return v["voice_id"]
+            # Priority 2: Any voice
+            if voices:
+                return voices[0]["voice_id"]
+    except Exception as e:
+        print(f"Failed to fetch ElevenLabs voices: {e}")
+        pass
+
+    return "EXAVITQu4vr4xnSDxMaL" # Ultimate fallback ID (Bella)
+
+
+async def _generate_tts_elevenlabs(text: str, voice_id: str, api_key: str, audio_path: str) -> tuple:
+    """Generate TTS via ElevenLabs with word-level timestamps. Returns (word_list, error_msg)."""
+    import requests
+    import base64
+    
+    url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/with-timestamps"
+    headers = {"xi-api-key": api_key, "Content-Type": "application/json"}
+    payload = {
+        "text": text,
+        "model_id": "eleven_flash_v2_5",
+        "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}
+    }
+    
+    try:
+        response = requests.post(url, json=payload, headers=headers)
+        if response.status_code != 200:
+            return [], response.text
+            
+        res_json = response.json()
+        audio_data = base64.b64decode(res_json["audio_base64"])
+        with open(audio_path, "wb") as f:
+            f.write(audio_data)
+            
+        # Parse alignment (character-level) into word-level
+        alignment = res_json.get("alignment", {})
+        chars = alignment.get("characters", [])
+        starts = alignment.get("character_start_times_seconds", [])
+        ends = alignment.get("character_end_times_seconds", [])
+        
+        word_list = []
+        current_word = ""
+        word_start = 0
+        
+        for i, char in enumerate(chars):
+            if current_word == "":
+                word_start = starts[i]
+            
+            if char.strip() == "": # space or separator
+                if current_word:
+                    word_list.append({
+                        "text": current_word,
+                        "start": word_start,
+                        "end": ends[i-1] if i > 0 else starts[i]
+                    })
+                    current_word = ""
+            else:
+                current_word += char
+        
+        # Last word
+        if current_word:
+            word_list.append({
+                "text": current_word,
+                "start": word_start,
+                "end": ends[-1]
+            })
+            
+        return word_list, None
+    except Exception as e:
+        return [], str(e)
+
+
+async def _generate_tts_edge(text: str, voice: str, audio_path: str) -> list:
+    """Generate TTS audio and collect word-boundary events for kinetic captions using edge-tts."""
+    try:
+        communicate = edge_tts.Communicate(text, voice)
+        submaker = edge_tts.SubMaker()
+        with open(audio_path, "wb") as f:
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    f.write(chunk["data"])
+                elif chunk["type"] == "WordBoundary":
+                    submaker.feed(chunk)
+        
+        # Return as flat word list
+        srt_content = submaker.get_srt()
+        if srt_content.strip():
+            return _parse_srt_to_word_list(srt_content)
+            
+        # Fallback: If no word boundaries, create a rough uniform list
+        if os.path.exists(audio_path) and os.path.getsize(audio_path) > 0:
+            print(f"  ⚠️  edge-tts WordBoundary missing for voice '{voice}'. Using uniform fallback.")
+            try:
+                dur_raw = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_path]).decode("utf-8").strip()
+                duration = float(dur_raw)
+            except:
+                duration = 3.0
+            
+            words = text.split()
+            if not words: return []
+            time_per_word = duration / len(words)
+            return [{"text": w, "start": i * time_per_word, "end": (i+1) * time_per_word} for i, w in enumerate(words)]
+            
+    except Exception as e:
+        print(f"  ❌ edge-tts stream failed: {e}")
+    
+    return []
 
 
 def _run_async(coro):
@@ -245,7 +362,6 @@ def _parse_srt_to_word_list(srt_content: str) -> list:
 
     return word_list
 
-
 def _build_ass_subtitles(
     visual_cue: str,
     word_list: list,
@@ -261,8 +377,10 @@ def _build_ass_subtitles(
     """
     COLOR_YELLOW       = "&H0000FFFF"
     COLOR_CYAN         = "&H00FFFF00"
-    COLOR_WHITE        = "&H00FFFFFF"
-    COLOR_BLACK_BOX    = "&H90000000"  # ~56% opaque black
+    COLOR_BLACK_BOX    = "&H90000000"
+
+    # ✅ Correct maroon (BGR format)
+    COLOR_MAROON       = "&H00000080"
 
     end_ass = _seconds_to_ass_time(duration)
 
@@ -271,18 +389,24 @@ def _build_ass_subtitles(
         f.write("[V4+ Styles]\n")
         f.write("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
         
-        # Title Style: Maroon text on Opaque Yellow Box (BorderStyle=3), Middle-Center (Alignment=5)
-        # Bigger font (72), bigger container (Outline=10 for padding)
-        f.write(f"Style: Title,Arial Black,72,&H00000080,&H000000FF,&H00000000,&H0000FFFF,1,0,0,0,100,100,2,0,3,10,1,5,40,40,0,1\n")
-        # Kinetic Style: Cyan, Bold, Opaque Box, Bottom-Center (Alignment=2)
-        f.write(f"Style: Kinetic,Arial Black,40,{COLOR_CYAN},&H0000FFFF,&H00000000,{COLOR_BLACK_BOX},1,0,0,0,100,100,0,0,3,2,1,2,50,50,150,1\n\n")
+        # ✅ BIG TITLE STYLE (Maroon text, Yellow box)
+        f.write(
+            f"Style: Title,Arial Black,96,{COLOR_MAROON},&H000000FF,{COLOR_YELLOW},{COLOR_YELLOW},"
+            "1,0,0,0,100,100,3,0,3,30,0,5,40,40,0,1\n"
+        )
+
+        # Kinetic Style (unchanged)
+        f.write(
+            f"Style: Kinetic,Arial Black,40,{COLOR_CYAN},&H0000FFFF,{COLOR_BLACK_BOX},{COLOR_BLACK_BOX},"
+            "1,0,0,0,100,100,0,0,3,2,1,2,50,50,150,1\n\n"
+        )
 
         f.write("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
         
-        # Static Title (Visual Cue)
+        # Title
         f.write(f"Dialogue: 0,0:00:00.00,{end_ass},Title,,0,0,0,,{visual_cue}\n")
         
-        # Kinetic Captions
+        # Kinetic captions
         for i, word in enumerate(word_list):
             st = _seconds_to_ass_time(word["start"])
             et = _seconds_to_ass_time(word["end"])
@@ -314,11 +438,32 @@ def generate_intro_video(
     intro_ass   = f"temp_hook_{index}.ass"
 
     # Step 1: TTS
-    voice = "id-ID-ArdiNeural" if language == "id" else "en-US-ChristopherNeural"
-    try:
-        submaker = _run_async(_generate_tts_with_boundaries(tts_hook, voice, audio_file))
-    except Exception as e:
-        print(f"[intro {index}] TTS failed: {e}")
+    word_list = []
+    eleven_keys = _get_elevenlabs_keys()
+    
+    if eleven_keys:
+        key = eleven_keys[0] # Only use the first one (ELEVENLABS_API_TTS)
+        print(f"[intro {index}] Attempting hook generation via ElevenLabs (ELEVENLABS_API_TTS)...")
+        
+        # Using the specific voice ID requested by the user
+        voice_id = "1k39YpzqXZn52BgyLyGO"
+        print(f"[intro {index}]   -> Using voice '{voice_id}'...")
+        
+        word_list, error_msg = _run_async(_generate_tts_elevenlabs(tts_hook, voice_id, key, audio_file))
+        if word_list and os.path.exists(audio_file) and os.path.getsize(audio_file) > 0:
+            print(f"[intro {index}]   ✅ TTS generated successfully via ElevenLabs.")
+        else:
+            print(f"[intro {index}]   ⚠️  ElevenLabs failed: {error_msg}")
+            print(f"[intro {index}]   Switching immediately to edge-tts.")
+    
+    # Fallback to edge-tts
+    if not word_list:
+        print(f"[intro {index}] Falling back to edge-tts...")
+        voice_edge = "id-ID-ArdiNeural" if language == "id" else "en-US-ChristopherNeural"
+        word_list = _run_async(_generate_tts_edge(tts_hook, voice_edge, audio_file))
+
+    if not word_list or not os.path.exists(audio_file):
+        print(f"[intro {index}] TTS generation failed entirely.")
         return None
 
     duration = 4.0
@@ -341,9 +486,6 @@ def generate_intro_video(
         filter_v = "format=yuv420p"
         audio_map = "1:a:0"
 
-    # Step 3: Subtitles
-    srt_content = submaker.get_srt()
-    word_list   = _parse_srt_to_word_list(srt_content)
     _build_ass_subtitles(visual_cue, word_list, duration, intro_ass, language)
 
     # Step 4: Final Render (Combine and Burn)

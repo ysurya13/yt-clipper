@@ -21,7 +21,7 @@ def _transcribe_elevenlabs(api_key, video_file, subtitle_file, language_mode):
     url = "https://api.elevenlabs.io/v1/speech-to-text"
     headers = {"xi-api-key": api_key}
     
-    data = {"model_id": "scribe_v1"}
+    data = {"model_id": "scribe_v2"}
     if language_mode == "id":
         data["language_code"] = "id"
     elif language_mode == "en":
