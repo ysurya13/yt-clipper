@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download } from 'lucide-react'
+import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock } from 'lucide-react'
 import './index.css'
 
 function App() {
@@ -12,6 +12,9 @@ function App() {
   const [whisperModel, setWhisperModel] = useState('tiny')
 
   const [phase, setPhase] = useState('input')
+  const [view, setView] = useState('studio') // 'studio' or 'history'
+  const [history, setHistory] = useState([])
+  const [loadingHistory, setLoadingHistory] = useState(false)
   const [message, setMessage] = useState('')
   const [availableSegments, setAvailableSegments] = useState([])
   const [selectedIndices, setSelectedIndices] = useState(new Set())
@@ -43,6 +46,12 @@ function App() {
       const data = await response.json()
       if (response.ok) {
         setUploadStatus(prev => ({ ...prev, [vidUrl]: data.link }))
+        // Sync local history state
+        setHistory(prev => prev.map(h => 
+          (`/clips/${h.clip_filename}` === vidUrl) 
+          ? { ...h, upload_link: data.link } 
+          : h
+        ))
       } else {
         alert('Upload failed: ' + data.detail)
         setUploadStatus(prev => ({ ...prev, [vidUrl]: 'failed' }))
@@ -94,6 +103,53 @@ function App() {
       setDownloading(prev => ({ ...prev, [vidUrl]: false }))
     }
   }
+  
+  const fetchHistory = async () => {
+    setLoadingHistory(true)
+    try {
+      const res = await fetch('http://localhost:8000/api/history')
+      if (res.ok) {
+        const data = await res.json()
+        setHistory(data)
+      }
+    } catch (err) {
+      console.error("Failed to fetch history:", err)
+    } finally {
+      setLoadingHistory(false)
+    }
+  }
+
+  const handleDeleteHistory = async (id) => {
+    if (!confirm('Are you sure you want to delete this clip and its file?')) return
+    try {
+      const res = await fetch(`http://localhost:8000/api/history/${id}`, { method: 'DELETE' })
+      if (res.ok) {
+        setHistory(prev => prev.filter(item => item.id !== id))
+      }
+    } catch (err) {
+      alert("Delete failed: " + err)
+    }
+  }
+
+  const handleCleanup = async () => {
+    if (!confirm('This will delete ALL data and files older than 7 days. Proceed?')) return
+    try {
+      const res = await fetch('http://localhost:8000/api/history/cleanup', { method: 'POST' })
+      const data = await res.json()
+      if (res.ok) {
+        alert(`Cleanup complete! Deleted ${data.deleted_count} stale items.`)
+        fetchHistory()
+      }
+    } catch (err) {
+      alert("Cleanup failed: " + err)
+    }
+  }
+
+  useEffect(() => {
+    if (view === 'history') {
+      fetchHistory()
+    }
+  }, [view])
 
   const handleAnalyze = async (e) => {
     e.preventDefault()
@@ -189,10 +245,20 @@ function App() {
             <Video size={28} className="text-primary" />
             <h1>Clipper <span className="text-primary">AI</span></h1>
           </div>
-          <p className="subtitle">Identify viral spikes and auto-frame them perfectly.</p>
+          <nav className="nav-menu">
+            <button className={`nav-link ${view === 'studio' ? 'active' : ''}`} onClick={() => setView('studio')}>
+              <Play size={18} /> Studio
+            </button>
+            <button className={`nav-link ${view === 'history' ? 'active' : ''}`} onClick={() => setView('history')}>
+              <History size={18} /> History
+            </button>
+          </nav>
         </header>
 
-        <div className="content-grid" style={{ gridTemplateColumns: 'minmax(400px, 1fr) 2fr' }}>
+        {view === 'studio' ? (
+          <>
+            <p className="subtitle">Identify viral spikes and auto-frame them perfectly.</p>
+            <div className="content-grid" style={{ gridTemplateColumns: 'minmax(400px, 1fr) 2fr' }}>
 
           {/* ── Left Panel: Settings ── */}
           <div className="glass-panel">
@@ -454,6 +520,132 @@ function App() {
 
           </div>
         </div>
+          </>
+        ) : (
+          <div className="history-view glass-panel w-full mt-4">
+            <div className="flex justify-between items-center mb-6">
+              <div>
+                <h2 className="panel-title mb-0"><History size={20} /> Clip History</h2>
+                <p className="text-muted text-sm">Managed data and stale content (older than 7 days)</p>
+              </div>
+              <button className="cleanup-btn" onClick={handleCleanup}>
+                <Clock size={16} /> Cleanup Stale Data
+              </button>
+            </div>
+
+            {loadingHistory ? (
+              <div className="w-full flex items-center justify-center p-20">
+                <Loader className="spinner" size={48} />
+              </div>
+            ) : history.length === 0 ? (
+              <div className="w-full flex flex-col items-center justify-center p-20 text-muted">
+                <Calendar size={64} className="mb-4 opacity-50" />
+                <h3>No history found. Start clipping in the Studio!</h3>
+              </div>
+            ) : (
+              <div className="clips-table-wrapper">
+                <table className="history-table clips-table">
+                  <thead>
+                    <tr>
+                      <th>Preview</th>
+                      <th>Details</th>
+                      <th>Timestamp</th>
+                      <th className="text-center">Status & Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.map((item) => {
+                      const vidUrl = `/clips/${item.clip_filename}`
+                      const status = uploadStatus[vidUrl]
+                      const isUploading = status === 'uploading'
+                      const isLive = item.upload_link || (status?.startsWith('http') ? status : null)
+                      const isFailed = status === 'failed'
+
+                      return (
+                        <tr key={item.id} className="clip-row">
+                          <td className="clip-td-video">
+                            <div className="clip-thumb-wrap">
+                              <video
+                                src={`http://localhost:8000${vidUrl}`}
+                                preload="metadata"
+                                className="clip-thumb-video"
+                                muted
+                                playsInline
+                                onMouseEnter={e => e.currentTarget.play()}
+                                onMouseLeave={e => { e.currentTarget.pause(); e.currentTarget.currentTime = 0 }}
+                              />
+                            </div>
+                          </td>
+                          <td className="clip-td-details">
+                            <div className="font-bold text-lg mb-1">{item.title}</div>
+                            <div className="text-muted text-sm line-clamp-2 max-w-sm">{item.caption}</div>
+                            <div className="mt-2 flex items-center gap-2">
+                               <span className="source-tag">YT: {item.video_id}</span>
+                            </div>
+                          </td>
+                          <td className="clip-td-time">
+                            <div className="flex flex-col">
+                              <span className="text-sm font-medium">{new Date(item.created_at).toLocaleDateString()}</span>
+                              <span className="text-xs text-muted">{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            </div>
+                          </td>
+                          <td className="clip-td-action-cell">
+                            <div className="clip-td-actions-stack">
+                              {isLive ? (
+                                <a href={isLive} target="_blank" rel="noreferrer" className="tbl-btn tbl-btn-live">
+                                  <ExternalLink size={13} /> Live Link ↗
+                                </a>
+                              ) : (
+                                <>
+                                  <select
+                                    value={uploadVisibility[vidUrl] || 'private'}
+                                    onChange={(e) => setUploadVisibility(prev => ({ ...prev, [vidUrl]: e.target.value }))}
+                                    disabled={isUploading}
+                                    className="tbl-select"
+                                  >
+                                    <option value="private">🔒 Private</option>
+                                    <option value="unlisted">🔗 Unlisted</option>
+                                    <option value="public">🌍 Public</option>
+                                  </select>
+                                  <button
+                                    onClick={() => handleYoutubeUpload(vidUrl, item.title, item.caption)}
+                                    disabled={isUploading}
+                                    className={`tbl-btn ${isFailed ? 'tbl-btn-retry' : 'tbl-btn-upload'}`}
+                                  >
+                                    {isUploading
+                                      ? <><Loader size={13} className="spinner" /> Uploading…</>
+                                      : isFailed
+                                        ? <>↺ Retry</>
+                                        : <><svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8zM9.7 15.5V8.5l6.3 3.5-6.3 3.5z"/></svg> Upload</>
+                                    }
+                                  </button>
+                                </>
+                              )}
+                              <div className="flex gap-2 w-full mt-1">
+                                <button
+                                  onClick={() => handleDownload(vidUrl, item.title)}
+                                  className="tbl-btn tbl-btn-download flex-1"
+                                >
+                                  <Download size={13} />
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteHistory(item.id)}
+                                  className="tbl-btn tbl-btn-delete"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </main>
     </div>
   )

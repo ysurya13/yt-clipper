@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from core.downloader import extract_video_id, get_duration, get_heatmap_data, get_video_context
 from run import proses_satu_clip
+from core.history_db import init_db, add_clip, get_history, update_upload_link, delete_clip, cleanup_stale_data
 
 app = FastAPI()
 
@@ -27,6 +28,7 @@ app.add_middleware(
 # ─────────────────────────────────────────────────────────────────────────────
 
 print("\n--- 🚀 API STARTING (Task Persistence Mode) 🚀 ---")
+init_db()
 
 class TaskManager:
     def __init__(self, filename="tasks.json"):
@@ -135,6 +137,13 @@ def process_segments_background(task_id: str, req: ProcessRequest):
                         "title": meta.get("title", f"Clip {idx}"),
                         "caption": meta.get("caption", "#shorts")
                     })
+                    # Persistence: Save to DB
+                    add_clip(
+                        video_id=video_id,
+                        clip_filename=filename,
+                        title=meta.get("title", f"Clip {idx}"),
+                        caption=meta.get("caption", "#shorts")
+                    )
                     tasks.set(task_id, {"status": "processing", "message": f"Clip {idx}/{total_clips} done", "clips": generated_clips})
                 else:
                     failed_clips.append(idx)
@@ -189,6 +198,45 @@ async def get_status(task_id: str):
         raise HTTPException(status_code=404, detail="Task not found")
     return res
 
+# ─────────────────────────────────────────────────────────────────────────────
+# History Management
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.get("/api/history")
+async def get_history_endpoint():
+    return get_history()
+
+@app.delete("/api/history/{clip_id}")
+async def delete_history_endpoint(clip_id: int):
+    filename = delete_clip(clip_id)
+    if filename:
+        CLIPS_DIR = pathlib.Path("clips").resolve()
+        safe_file = (CLIPS_DIR / filename).resolve()
+        # Security: verify it's inside clips_dir
+        if str(safe_file).startswith(str(CLIPS_DIR) + os.sep) and safe_file.exists():
+            try:
+                os.remove(safe_file)
+                return {"status": "success", "message": f"Deleted {filename} and record."}
+            except Exception as e:
+                return {"status": "partial_success", "message": f"Deleted record but failed to delete file: {e}"}
+        return {"status": "success", "message": f"Deleted record, but file {filename} not found or unsafe."}
+    raise HTTPException(status_code=404, detail="Clip record not found")
+
+@app.post("/api/history/cleanup")
+async def cleanup_history_endpoint():
+    filenames = cleanup_stale_data(days=7)
+    deleted_count = 0
+    CLIPS_DIR = pathlib.Path("clips").resolve()
+    for fname in filenames:
+        safe_file = (CLIPS_DIR / fname).resolve()
+        if str(safe_file).startswith(str(CLIPS_DIR) + os.sep) and safe_file.exists():
+            try:
+                os.remove(safe_file)
+                deleted_count += 1
+            except Exception as e:
+                print(f"Cleanup Error: Failed to delete {fname}: {e}")
+    return {"status": "success", "deleted_count": deleted_count}
+
 @app.post("/api/upload_youtube")
 def upload_youtube_endpoint(req: UploadRequest):
     from core.youtube_uploader import upload_to_youtube
@@ -200,6 +248,8 @@ def upload_youtube_endpoint(req: UploadRequest):
     tags = [t.strip('#') for t in req.description.split() if t.startswith('#')] or ["shorts"]
     success, result = upload_to_youtube(str(safe_file), req.title, req.description, tags=tags, privacy_status=req.visibility)
     if success:
+        # Persistence: Update DB with link
+        update_upload_link(safe_file.name, f"https://youtube.com/shorts/{result}")
         return {"status": "success", "video_id": result, "link": f"https://youtube.com/shorts/{result}"}
     raise HTTPException(status_code=500, detail=str(result))
 
