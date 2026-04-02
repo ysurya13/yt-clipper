@@ -226,12 +226,13 @@ def generate_intro_video(hook_text: str, index: int, language: str = "en", sourc
     with open(intro_srt, "w", encoding="utf-8") as f:
         f.write("1\n")
         f.write(f"00:00:00,000 --> {end_time}\n")
-        f.write(f"{hook_text}\n\n")
+        f.write(f"{hook_text.upper()}\n\n")
 
-    # 4. Burn subtitle onto intro video
-    # using same style as transcriber
+    # 4. Burn subtitle onto intro video in the MIDDLE of the screen
+    # Alignment=3 is middle-center. Reduced FontSize to 24 as requested.
+    intro_style = "FontName=Arial,FontSize=24,Bold=2,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=1,Alignment=3"
     from core.transcriber import burn_subtitle
-    if not burn_subtitle(intro_no_sub, intro_srt, intro_with_sub):
+    if not burn_subtitle(intro_no_sub, intro_srt, intro_with_sub, style_str=intro_style):
         os.rename(intro_no_sub, intro_with_sub)
 
     # Cleanup intermediate files
@@ -330,15 +331,14 @@ def refine_segments_semantically(transcript: list, heatmap_results: list, langua
     return heatmap_results
 
 def concat_videos(intro_video: str, main_video: str, output_file: str) -> bool:
-    """Concatenates the intro video and the main cropped video."""
-    print("  Concatenating educational intro with main clip...")
-    # Using filter_complex to ensure varying codecs/resolutions map correctly
+    """Concatenates the intro video and the main cropped video (Prepend intro)."""
+    print("  Concatenating educational intro at the beginning of the clip...")
+    
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", intro_video,
         "-i", main_video,
         "-filter_complex",
-        # Scale to exactly 720x1280 using Lanczos (highest quality) then concat
         "[0:v]scale=720:1280:flags=lanczos,setsar=1/1[v0]; "
         "[1:v]scale=720:1280:flags=lanczos,setsar=1/1[v1]; "
         "[0:a]aresample=48000,aformat=channel_layouts=stereo[a0]; "
@@ -351,6 +351,13 @@ def concat_videos(intro_video: str, main_video: str, output_file: str) -> bool:
         "-movflags", "+faststart",
         output_file
     ]
+
+    try:
+        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        return True
+    except subprocess.CalledProcessError as e:
+        print(f"Concatenation failed: {e.stderr}")
+        return False
 
     try:
         subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

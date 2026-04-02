@@ -8,6 +8,13 @@ def format_timestamp(seconds):
     millis = int((seconds % 1) * 1000)
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
+def format_timestamp_ass(seconds):
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    secs = seconds % 60
+    # ASS uses centiseconds (1/100th of a sec)
+    return f"{hours}:{minutes:02d}:{secs:05.2f}"
+
 def _transcribe_elevenlabs(api_key, video_file, subtitle_file, language_mode):
     import requests
 
@@ -41,20 +48,35 @@ def _transcribe_elevenlabs(api_key, video_file, subtitle_file, language_mode):
     for w in words:
         if w["type"] == "word":
             current_chunk.append(w)
-            if len(current_chunk) >= 5:
-                chunk_text = " ".join([cw["text"] for cw in current_chunk])
-                chunks.append((current_chunk[0]["start"], current_chunk[-1]["end"], chunk_text))
+            if len(current_chunk) >= 3: # 3 words per line as requested
+                chunks.append(current_chunk)
                 current_chunk = []
                 
     if current_chunk:
-        chunk_text = " ".join([cw["text"] for cw in current_chunk])
-        chunks.append((current_chunk[0]["start"], current_chunk[-1]["end"], chunk_text))
+        chunks.append(current_chunk)
         
     with open(subtitle_file, "w", encoding="utf-8") as f:
-        for i, (st, et, txt) in enumerate(chunks, start=1):
-            f.write(f"{i}\n")
-            f.write(f"{format_timestamp(st)} --> {format_timestamp(et)}\n")
-            f.write(f"{txt}\n\n")
+        # ASS Header
+        f.write("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\n\n")
+        f.write("[V4+ Styles]\n")
+        f.write("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
+        # Primary: Yellow (&H0000FFFF), Secondary: White (&H00FFFFFF), MarginV: 350 (Optimized for mobile visibility)
+        f.write("Style: Default,Arial,60,&H0000FFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,1,2,50,50,350,1\n\n")
+        f.write("[Events]\n")
+        f.write("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+        
+        for chunk in chunks:
+            st = chunk[0]["start"]
+            et = chunk[-1]["end"]
+            
+            # Format text as Karaoke
+            elements = []
+            for w in chunk:
+                dur_cs = int((w["end"] - w["start"]) * 100)
+                elements.append(f"{{\\kf{dur_cs}}}{w['text'].upper().strip()} ")
+            
+            karaoke_text = "".join(elements).strip()
+            f.write(f"Dialogue: 0,{format_timestamp_ass(st)},{format_timestamp_ass(et)},Default,,0,0,0,,{karaoke_text}\n")
             
     return True, full_text.strip(), 200, None
 
@@ -90,20 +112,51 @@ def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id")
         elif language_mode == "en":
             kwargs["language"] = "en"
             
-        segments, info = model.transcribe(video_file, **kwargs)
+        # Get word-level segments
+        segments, info = model.transcribe(video_file, word_timestamps=True, **kwargs)
         
+        all_words = []
         full_text = ""
+        for segment in segments:
+            full_text += segment.text.strip() + " "
+            if segment.words:
+                for w in segment.words:
+                    all_words.append({"start": w.start, "end": w.end, "text": w.word})
+
+        chunks = []
+        current_chunk = []
+        for w in all_words:
+            current_chunk.append(w)
+            if len(current_chunk) >= 3:
+                chunks.append(current_chunk)
+                current_chunk = []
+        if current_chunk:
+            chunks.append(current_chunk)
+
         with open(subtitle_file, "w", encoding="utf-8") as f:
-            for i, segment in enumerate(segments, start=1):
-                start_time = format_timestamp(segment.start)
-                end_time = format_timestamp(segment.end)
-                text = segment.text.strip()
+            # ASS Header
+            f.write("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\n\n")
+            f.write("[V4+ Styles]\n")
+            f.write("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
+            # Primary: Yellow (&H0000FFFF), Secondary: White (&H00FFFFFF), MarginV: 400 (Optimized for mobile visibility)
+            f.write("Style: Default,Arial,60,&H0000FFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,1,2,50,50,400,1\n\n")
+            f.write("[Events]\n")
+            f.write("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+            
+            for chunk in chunks:
+                st = chunk[0]["start"]
+                et = chunk[-1]["end"]
                 
-                f.write(f"{i}\n")
-                f.write(f"{start_time} --> {end_time}\n")
-                f.write(f"{text}\n\n")
+                # Format text as Karaoke
+                elements = []
+                for w in chunk:
+                    dur_cs = int((w["end"] - w["start"]) * 100)
+                    # Whisper words sometimes have leading spaces
+                    word_clean = w['text'].upper().strip()
+                    elements.append(f"{{\\kf{dur_cs}}}{word_clean} ")
                 
-                full_text += text + " "
+                karaoke_text = "".join(elements).strip()
+                f.write(f"Dialogue: 0,{format_timestamp_ass(st)},{format_timestamp_ass(et)},Default,,0,0,0,,{karaoke_text}\n")
                 
         return True, full_text.strip()
     except Exception as e:
@@ -112,15 +165,21 @@ def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id")
 
 def burn_subtitle(video_file, subtitle_file, output_file, style_str=None):
     if style_str is None:
-        style_str = "FontName=Arial,FontSize=12,Bold=1,PrimaryColour=&HFFFFFF,OutlineColour=&H000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=100"
+        # Since we use ASS with headers, we don't need force_style as much, 
+        # but we'll leave it as an option.
+        style_str = ""
     
     abs_subtitle_path = os.path.abspath(subtitle_file)
     subtitle_path = abs_subtitle_path.replace("\\", "/").replace(":", "\\:")
     
+    vf_sub = f"subtitles='{subtitle_path}'"
+    if style_str:
+        vf_sub += f":force_style='{style_str}'"
+
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", video_file,
-        "-vf", f"subtitles='{subtitle_path}':force_style='{style_str}'",
+        "-vf", vf_sub,
         "-c:v", "libx264", "-preset", "fast", "-crf", "18",
         "-c:a", "copy",
         output_file

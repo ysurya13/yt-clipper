@@ -48,7 +48,7 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
 
     temp_file = f"temp_raw_{index}.mp4"
     cropped_file = f"temp_cropped_{index}.mp4"
-    subtitle_file = f"temp_{index}.srt"
+    subtitle_file = f"temp_{index}.ass"
     # output_file is determined later once we have the AI title
     output_file = os.path.join(OUTPUT_DIR, f"clip_{index}.mp4")  # temp fallback
 
