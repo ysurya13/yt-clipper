@@ -7,30 +7,69 @@ from dotenv import load_dotenv
 
 load_dotenv(override=True)
 
+def _call_ai(prompt: str, response_format: str = None, max_tokens: int = 400, temperature: float = 0.7) -> str:
+    """Unified helper to call AI with fallback from OpenAI (gpt-4o) to DeepSeek (deepseek-chat)."""
+    from openai import OpenAI
+    
+    openai_key = os.getenv("OPENAI_API_KEY")
+    deepseek_key = os.getenv("DEEPSEEK_API_KEY")
+
+    # 1. Try OpenAI
+    if openai_key:
+        try:
+            client = OpenAI(api_key=openai_key)
+            kwargs = {
+                "model": "gpt-4o",
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            if response_format == "json_object":
+                kwargs["response_format"] = {"type": "json_object"}
+            
+            response = client.chat.completions.create(**kwargs)
+            return response.choices[0].message.content
+        except Exception as e:
+            print(f"OpenAI call failed (likely credit/invalid key), falling back to DeepSeek: {e}")
+
+    # 2. Fallback to DeepSeek
+    if deepseek_key:
+        try:
+            client = OpenAI(api_key=deepseek_key, base_url="https://api.deepseek.com")
+            kwargs = {
+                "model": "deepseek-chat",
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            # DeepSeek also supports json_object response format
+            if response_format == "json_object":
+                kwargs["response_format"] = {"type": "json_object"}
+
+            response = client.chat.completions.create(**kwargs)
+            return response.choices[0].message.content
+        except Exception as e:
+            print(f"DeepSeek call failed: {e}")
+
+    return None
+
 def generate_social_media_metadata(transcript: str, language: str = "en", video_context: str = "") -> dict:
-    """Generate viral Title and Caption based on the transcript using OpenAI."""
-    api_key = os.getenv("OPENAI_API_KEY")
-    # Fall back only when we have nothing useful to generate from
-    if not api_key or (not transcript.strip() and not video_context.strip()):
+    """Generate viral Title and Caption based on the transcript using OpenAI/DeepSeek."""
+    if not (transcript.strip() or video_context.strip()):
         return {
             "title": "Viral Hook!" if language == "en" else "Video Viral!",
             "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
         }
 
-    from openai import OpenAI
     import json
-    client = OpenAI(api_key=api_key)
-    
     if language == "id":
         prompt = (
             "Anda adalah admin media sosial (TikTok, Instagram, YouTube Shorts) yang ahli membuat video viral. "
             "Baca konteks video YouTube asli dan transkrip cuplikan pendek ini lalu buatkan:\n"
             "1. 'title': Judul sangat menarik bergaya clickbait wajar yang relevan (Maks 10 kata) lengkapi dengan hashtag relevan.\n"
-            "Contoh title: Radit baru ngeh kalau istrinya ternyata … , Om Ded: “Engga Makasih Dah”, PERKARA NAMA DEDDY DIBUAT KESAL INDRA FRIMAWAN #shorts #podcast #deddycorbuzier #indrafrimawan, katanya adu akting kok beneran sih 😭 #podcast #shortvideo, Podcast Indonesia – Kalian kalau mabuk gimana guys ❓ / #shorts #dedycorbuzier, Uus ngerjain editor nya wendi #shorts #podcast #wendicagur, Untuk Kamu yang Sedang Dikecewakan Dunia, Coba Dengerin Ini!\n"
             "2. 'caption': Caption yang menarik berdasarkan *video context* dicampur *clip transcript*, lengkapi dengan 3-5 hashtag.\n"
-            "Penting: Jangan memasukkan kata 'title:' atau 'caption:' ke dalam teks hasilnya. Cukup nilai string murni saja.\n"
             "Keluarkan respons dalam format JSON murni dengan persis dua kunci yaitu 'title' dan 'caption'.\n\n"
-            f"Konteks Video Asli (Judul/Deskripsi):\n{video_context}\n\nTranskrip Cuplikan:\n{transcript}"
+            f"Konteks Video Asli:\n{video_context}\n\nTranskrip Cuplikan:\n{transcript}"
         )
     else:
         prompt = (
@@ -38,71 +77,49 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
             "Using the original YouTube video context and this specific short clip transcript, generate:\n"
             "1. 'title': A highly engaging, viral-style title tightly related to the context (Max 10 words) with relevant hashtag\n"
             "2. 'caption': A short engaging caption driving curiosity based on the original video context and clip transcript, including 3-5 relevant hashtags.\n"
-            "Important: Do not include the words 'title:' or 'caption:' inside the actual string values.\n"
             "Output the response in strict JSON format containing exactly two keys: 'title' and 'caption'.\n\n"
             f"Original Video Context:\n{video_context}\n\nClip Transcript:\n{transcript}"
         )
 
-    try:
-        response = client.chat.completions.create(
-            model="gpt-4o",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.7,
-            response_format={ "type": "json_object" },
-            max_tokens=400
-        )
-        return json.loads(response.choices[0].message.content)
-    except Exception as e:
-        print(f"Error generating social media metadata: {e}")
-        return {
-            "title": "Viral Hook!" if language == "en" else "Video Viral!", 
-            "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
-        }
+    content = _call_ai(prompt, response_format="json_object", max_tokens=400)
+    if content:
+        try:
+            return json.loads(content)
+        except Exception as e:
+            print(f"Error parsing AI response: {e}")
+
+    return {
+        "title": "Viral Hook!" if language == "en" else "Video Viral!", 
+        "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
+    }
 
 def generate_educational_hook(transcript: str, language: str = "en", video_context: str = "") -> str:
     """Generate a 1-sentence hook explaining the takeaway in the specified language."""
-    api_key = os.getenv("OPENAI_API_KEY")
     fallback_text = "Berikut adalah poin penting dari video ini." if language == "id" else "Here is the key takeaway from this video."
-    if not api_key:
-        print("OPENAI_API_KEY not found in environment variables. Falling back to default hook.")
-        return fallback_text
-
-    client = OpenAI(api_key=api_key)
-
+    
     # Hook prompt
     if language == "id":
         prompt = (
             "Anda adalah editor YouTube Shorts viral. Bacalah cuplikan transkrip berikut. "
             "Buat SATU kalimat (maksimal 10 kata) berbahasa Indonesia santai yang sangat menarik sebagai Context Hook. "
             "Hook harus sangat terhubung secara emosional atau logis dengan Transkrip Cuplikan. "
-            "Mulailah dengan sesuatu yang memicu rasa penasaran."
-            "Contoh: Disiplin itu bukan soal semangat. Semangat itu bohong. | Satu keputusan kecil hari ini bisa mengubah 5 tahun ke depan kamu.| Harusnya ini hari paling bahagia gue. Harusnya. | Cara kamu nabung itu salah — dan hampir semua orang ngelakuin hal yang sama."
-            "Penting: Jangan sertakan tanda kutip atau narasi tambahan, murni hanya kalimat hook saja.\n\n"
+            "Jangan sertakan tanda kutip, murni hanya kalimat hook saja.\n\n"
             f"Transkrip Cuplikan:\n{transcript}"
         )
     else:
         prompt = (
             "You are an expert viral YouTube Shorts and TikTok editor. "
             "Read the specific clip transcript snippet. "
-            "Generate exactly ONE sentence (maximum 10 words) that serves as an highly-engaging Context Hook "
-            "The hook MUST logically bridge the original Video Context with the specific clip's transcript. "
-            "Start with something punchy."
-            "Example: Discipline isn't about motivation. Motivation is a lie. | One small decision today can change the next 5 years of your life.| This should have been my happiest day. It should have been. | The way you save money is wrong — and almost everyone does it the same way."
+            "Generate exactly ONE sentence (maximum 10 words) that serves as an highly-engaging Context Hook. "
             "Do not include quotes or surrounding text. Just the hook.\n\n"
             f"Clip Transcript:\n{transcript}"
         )
 
-    try:
-        response = client.chat.completions.create(
-            model="gpt-4o",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.7,
-            max_tokens=60
-        )
-        return response.choices[0].message.content.strip().replace('"', '')
-    except Exception as e:
-        print(f"Error generating hook: {e}")
-        return fallback_text
+    content = _call_ai(prompt, max_tokens=60)
+    if content:
+        return content.strip().replace('"', '')
+    
+    return fallback_text
 
 def extract_representative_frame(video_path: str, output_image: str) -> bool:
     """Extract a frame containing a face from the video for the intro background."""
@@ -243,22 +260,17 @@ def generate_intro_video(hook_text: str, index: int, language: str = "en", sourc
     return intro_with_sub
 
 def refine_segments_semantically(transcript: list, heatmap_results: list, language: str = "en", max_duration: int = 60) -> list:
-    """Refine heatmap segments using the transcript and GPT-4o to ensure complete topics."""
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key or not transcript:
+    """Refine heatmap segments using the transcript and GPT-4o/DeepSeek to ensure complete topics."""
+    if not transcript:
         return heatmap_results
 
     import json
-    client = OpenAI(api_key=api_key)
     
     # 1. Prepare a condensed transcript for the LLM
-    # We include timestamps sparingly to save tokens
     transcript_text = ""
     for entry in transcript:
         transcript_text += f"[{int(entry['start'])}] {entry['text']}\n"
     
-    # Only send relevant chunks to save tokens if it's too long
-    # (For now, let's assume it fits or simple truncation)
     transcript_text = transcript_text[:50000] # Safety limit
     
     # 2. Prepare heatmap windows
@@ -281,7 +293,7 @@ def refine_segments_semantically(transcript: list, heatmap_results: list, langua
             "Kriteria Cuplikan:\n"
             "1. Memiliki durasi 30 - 90 detik.\n"
             "2. DIMULAI pada awal kalimat yang menarik (Viral Hook).\n"
-            "3. BERAKHIR pada akhir kalimat yang tuntas atau setelah sebuah poin selesai (Common sense, jangan terpotong).\n"
+            "3. BERAKHIR pada akhir kalimat yang tuntas atau setelah sebuah poin selesai.\n"
             "4. Pastikan cuplikan tersebut adalah satu kesatuan topik yang lengkap (Complete Topic).\n\n"
             f"Transkrip:\n{transcript_text}\n\n"
             f"{heatmap_instruction}"
@@ -310,24 +322,19 @@ def refine_segments_semantically(transcript: list, heatmap_results: list, langua
             "Output the response in strict JSON format as a list of objects with keys: 'start', 'duration', 'score', and 'topic_summary'."
         )
 
-    try:
-        response = client.chat.completions.create(
-            model="gpt-4o",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.7,
-            response_format={ "type": "json_object" },
-            max_tokens=2000
-        )
-        data = json.loads(response.choices[0].message.content)
-        # Handle different potential JSON structures from the LLM
-        refined = data.get("segments", data.get("clips", data.get("shorts", data)))
-        if isinstance(refined, list):
-            # Sort by score for consistency
-            refined.sort(key=lambda x: x.get("score", 0), reverse=True)
-            return refined
-    except Exception as e:
-        print(f"Error refining segments: {e}")
-        
+    content = _call_ai(prompt, response_format="json_object", max_tokens=2000)
+    if content:
+        try:
+            data = json.loads(content)
+            # Handle different potential JSON structures from the LLM
+            refined = data.get("segments", data.get("clips", data.get("shorts", data)))
+            if isinstance(refined, list):
+                # Sort by score for consistency
+                refined.sort(key=lambda x: x.get("score", 0), reverse=True)
+                return refined
+        except Exception as e:
+            print(f"Error refining segments AI: {e}")
+            
     return heatmap_results
 
 def concat_videos(intro_video: str, main_video: str, output_file: str) -> bool:
