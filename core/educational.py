@@ -1,16 +1,17 @@
 import os
+import asyncio
+import json
 import subprocess
-import cv2
-import numpy as np
 from openai import OpenAI
 from dotenv import load_dotenv
+import edge_tts
 
 load_dotenv(override=True)
 
 def _call_ai(prompt: str, response_format: str = None, max_tokens: int = 400, temperature: float = 0.7) -> str:
     """Unified helper to call AI with fallback from OpenAI (gpt-4o) to DeepSeek (deepseek-chat)."""
     from openai import OpenAI
-    
+
     openai_key = os.getenv("OPENAI_API_KEY")
     deepseek_key = os.getenv("DEEPSEEK_API_KEY")
 
@@ -26,7 +27,6 @@ def _call_ai(prompt: str, response_format: str = None, max_tokens: int = 400, te
             }
             if response_format == "json_object":
                 kwargs["response_format"] = {"type": "json_object"}
-            
             response = client.chat.completions.create(**kwargs)
             return response.choices[0].message.content
         except Exception as e:
@@ -42,16 +42,15 @@ def _call_ai(prompt: str, response_format: str = None, max_tokens: int = 400, te
                 "temperature": temperature,
                 "max_tokens": max_tokens,
             }
-            # DeepSeek also supports json_object response format
             if response_format == "json_object":
                 kwargs["response_format"] = {"type": "json_object"}
-
             response = client.chat.completions.create(**kwargs)
             return response.choices[0].message.content
         except Exception as e:
             print(f"DeepSeek call failed: {e}")
 
     return None
+
 
 def generate_social_media_metadata(transcript: str, language: str = "en", video_context: str = "") -> dict:
     """Generate viral Title and Caption based on the transcript using OpenAI/DeepSeek."""
@@ -61,7 +60,6 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
             "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
         }
 
-    import json
     if language == "id":
         prompt = (
             "Anda adalah admin media sosial (TikTok, Instagram, YouTube Shorts) yang ahli membuat video viral. "
@@ -89,193 +87,309 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
             print(f"Error parsing AI response: {e}")
 
     return {
-        "title": "Viral Hook!" if language == "en" else "Video Viral!", 
+        "title": "Viral Hook!" if language == "en" else "Video Viral!",
         "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
     }
 
-def generate_educational_hook(transcript: str, language: str = "en", video_context: str = "") -> str:
-    """Generate a 1-sentence hook explaining the takeaway in the specified language."""
-    fallback_text = "Berikut adalah poin penting dari video ini." if language == "id" else "Here is the key takeaway from this video."
-    
-    # Hook prompt
+
+def generate_educational_hook(transcript: str, language: str = "en", video_context: str = "") -> dict:
+    """Generate a Curiosity-driven hook (Visual Cue + TTS Script) using AI."""
+    fallback = {
+        "visual_cue": "THE SECRET REVEALED" if language == "en" else "RAHASIA TERBONGKAR",
+        "tts_hook": "Here is why this specific moment changed everything." if language == "en" else "Inilah alasan kenapa momen ini mengubah segalanya."
+    }
+
     if language == "id":
         prompt = (
-            "Anda adalah editor YouTube Shorts viral. Bacalah cuplikan transkrip berikut. "
-            "Buat SATU kalimat (maksimal 10 kata) berbahasa Indonesia santai yang sangat menarik sebagai Context Hook. "
-            "Hook harus sangat terhubung secara emosional atau logis dengan Transkrip Cuplikan. "
-            "Jangan sertakan tanda kutip, murni hanya kalimat hook saja.\n\n"
-            f"Transkrip Cuplikan:\n{transcript}"
+            "Anda adalah editor YouTube Shorts viral. Bacalah transkrip berikut.\n"
+            "Tugas: Buat 'Visual Cue' dan 'TTS Hook' yang membuka 'Information Gap' (Curiosity).\n"
+            "Visual Cue: 2-4 kata besar, sangat clickbait, menantang rasa ingin tahu (contoh: 'RAHASIA TERSEMBUNYI', 'JANGAN SKIP INI').\n"
+            "TTS Hook: 1 kalimat (8-12 kata) yang membuat penonton harus menonton sampai habis untuk tahu jawabannya.\n"
+            "Jangan meringkas; buatlah mereka bertanya-tanya.\n\n"
+            "Format JSON: { \"visual_cue\": \"...\", \"tts_hook\": \"...\" }\n\n"
+            f"Transkrip:\n{transcript}"
         )
     else:
         prompt = (
-            "You are an expert viral YouTube Shorts and TikTok editor. "
-            "Read the specific clip transcript snippet. "
-            "Generate exactly ONE sentence (maximum 10 words) that serves as an highly-engaging Context Hook. "
-            "Do not include quotes or surrounding text. Just the hook.\n\n"
-            f"Clip Transcript:\n{transcript}"
+            "You are a viral YouTube Shorts editor expert at psychological hooks.\n"
+            "Task: Create a 'Visual Cue' and a 'TTS Hook' that opens an 'Information Gap'.\n"
+            "Visual Cue: 2-4 punchy, bold words for a screen title (e.g., 'THE HIDDEN TRUTH', 'WATCH UNTIL END').\n"
+            "TTS Hook: 1 sentence (8-12 words) that creates high curiosity or a challenge.\n"
+            "Example transformation: 'Joe Rogan talks about aliens' -> 'Why Joe Rogan is terrified of this specific planet.'\n"
+            "Do NOT summarize; open a question in the viewer's mind.\n\n"
+            "Format JSON: { \"visual_cue\": \"...\", \"tts_hook\": \"...\" }\n\n"
+            f"Transcript:\n{transcript}"
         )
 
-    content = _call_ai(prompt, max_tokens=60)
+    content = _call_ai(prompt, response_format="json_object", max_tokens=150)
     if content:
-        return content.strip().replace('"', '')
-    
-    return fallback_text
+        try:
+            return json.loads(content)
+        except Exception as e:
+            print(f"Error parsing hook AI response: {e}")
 
-def extract_representative_frame(video_path: str, output_image: str) -> bool:
-    """Extract a frame containing a face from the video for the intro background."""
-    face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
-    cap = cv2.VideoCapture(video_path)
-    
-    if not cap.isOpened():
-        return False
+    return fallback
 
-    best_frame = None
-    max_face_area = 0
-    frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    # Sample up to 30 frames from the clip to find a good one
-    step = max(1, frame_count // 30)
 
-    for i in range(0, frame_count, step):
-        cap.set(cv2.CAP_PROP_POS_FRAMES, i)
-        ret, frame = cap.read()
-        if not ret:
-            break
-            
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        faces = face_cascade.detectMultiScale(gray, 1.1, 4, minSize=(60, 60))
-        
-        for (x, y, w, h) in faces:
-            area = w * h
-            if area > max_face_area:
-                max_face_area = area
-                best_frame = frame.copy()
-        
-        # If we found a decent-sized face, we can stop early
-        if max_face_area > 150*150:
-            break
+def _cleanup(*paths: str) -> None:
+    """Silently remove any number of temp file paths."""
+    for p in paths:
+        try:
+            if p and os.path.exists(p):
+                os.remove(p)
+        except OSError:
+            pass
 
-    cap.release()
 
-    if best_frame is not None:
-        cv2.imwrite(output_image, best_frame)
-        return True
-    return False
 
-def generate_intro_video(hook_text: str, index: int, language: str = "en", source_video_path: str = None) -> str:
-    """Generates the intro video and an SRT file for the intro."""
-    audio_file = f"temp_hook_{index}.mp3"
-    intro_no_sub = f"temp_intro_raw_{index}.mp4"
-    intro_with_sub = f"temp_intro_{index}.mp4"
-    intro_srt = f"temp_hook_{index}.srt"
-    bg_image = f"temp_bg_{index}.jpg"
+async def _generate_tts_with_boundaries(text: str, voice: str, audio_path: str):
+    """Generate TTS audio and collect word-boundary events for kinetic captions."""
+    communicate = edge_tts.Communicate(text, voice)
+    submaker = edge_tts.SubMaker()
+    with open(audio_path, "wb") as f:
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] == "WordBoundary":
+                submaker.feed(chunk)
+    return submaker
 
-    # 1. Generate Voice (edge-tts)
-    voice = "id-ID-ArdiNeural" if language == "id" else "en-US-ChristopherNeural" 
-    tts_cmd = [
-        "edge-tts",
-        "--voice", voice,
-        "--text", hook_text,
-        "--write-media", audio_file
-    ]
+
+def _run_async(coro):
+    """
+    Run an async coroutine safely regardless of whether an event loop is running.
+    Handles both plain scripts and Jupyter / async frameworks (FastAPI, etc.).
+    """
     try:
-        subprocess.run(tts_cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+
+    if loop and loop.is_running():
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(asyncio.run, coro)
+            return future.result()
+    else:
+        return asyncio.run(coro)
+
+
+def _srt_time_to_seconds(t_str: str) -> float:
+    """Convert SRT/VTT timestamp (HH:MM:SS,mmm or HH:MM:SS.mmm) to float seconds."""
+    t_str = t_str.strip().replace(",", ".")
+    parts = t_str.split(":")
+    if len(parts) != 3:
+        return 0.0
+    try:
+        return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+    except ValueError:
+        return 0.0
+
+
+def _seconds_to_ass_time(total_seconds: float) -> str:
+    """Convert float seconds to ASS timestamp H:MM:SS.cc (centiseconds)."""
+    total_cs = int(round(total_seconds * 100))
+    h  = total_cs // 360000
+    m  = (total_cs % 360000) // 6000
+    s  = (total_cs % 6000) // 100
+    cs = total_cs % 100
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _parse_srt_to_word_list(srt_content: str) -> list:
+    """
+    Parse SRT content into a flat list of per-word timing dicts.
+
+    edge-tts sometimes groups multiple words in one subtitle block.
+    We split each block's words evenly across its time range so every
+    word gets its own display window for true kinetic pop-up behaviour.
+
+    Returns: [{"text": str, "start": float, "end": float}, ...]
+    """
+    word_list = []
+    blocks = srt_content.strip().split("\n\n")
+
+    for block in blocks:
+        lines = [l.strip() for l in block.strip().split("\n") if l.strip()]
+        timestamp_line = None
+        text_lines = []
+        for line in lines:
+            if " --> " in line:
+                timestamp_line = line
+            elif not line.isdigit():
+                text_lines.append(line)
+
+        if not timestamp_line or not text_lines:
+            continue
+
+        parts = timestamp_line.split(" --> ")
+        if len(parts) != 2:
+            continue
+
+        block_start = _srt_time_to_seconds(parts[0])
+        block_end   = _srt_time_to_seconds(parts[1])
+        # Guard against zero or negative durations from malformed SRT
+        block_dur = max(block_end - block_start, 0.05)
+
+        words = " ".join(text_lines).split()
+        if not words:
+            continue
+
+        time_per_word = block_dur / len(words)
+        for i, word in enumerate(words):
+            word_list.append({
+                "text":  word,
+                "start": block_start + i * time_per_word,
+                "end":   block_start + (i + 1) * time_per_word,
+            })
+
+    return word_list
+
+
+def _build_ass_subtitles(
+    visual_cue: str,
+    word_list: list,
+    duration: float,
+    ass_path: str,
+    language: str,
+) -> None:
+    """
+    Write an ASS subtitle file implementing high-visibility viral hooks:
+    
+    Layer 0 - Visual Cue title (Static bold hook in the middle, yellow, with box).
+    Layer 1 - Kinetic captions (Word-by-word at the bottom, cyan, with box).
+    """
+    COLOR_YELLOW       = "&H0000FFFF"
+    COLOR_CYAN         = "&H00FFFF00"
+    COLOR_WHITE        = "&H00FFFFFF"
+    COLOR_BLACK_BOX    = "&H90000000"  # ~56% opaque black
+
+    end_ass = _seconds_to_ass_time(duration)
+
+    with open(ass_path, "w", encoding="utf-8") as f:
+        f.write("[Script Info]\nScriptType: v4.00+\nPlayResX: 720\nPlayResY: 1280\nScaledBorderAndShadow: yes\n\n")
+        f.write("[V4+ Styles]\n")
+        f.write("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
+        
+        # Title Style: Maroon text on Opaque Yellow Box (BorderStyle=3), Middle-Center (Alignment=5)
+        # Bigger font (72), bigger container (Outline=10 for padding)
+        f.write(f"Style: Title,Arial Black,72,&H00000080,&H000000FF,&H00000000,&H0000FFFF,1,0,0,0,100,100,2,0,3,10,1,5,40,40,0,1\n")
+        # Kinetic Style: Cyan, Bold, Opaque Box, Bottom-Center (Alignment=2)
+        f.write(f"Style: Kinetic,Arial Black,40,{COLOR_CYAN},&H0000FFFF,&H00000000,{COLOR_BLACK_BOX},1,0,0,0,100,100,0,0,3,2,1,2,50,50,150,1\n\n")
+
+        f.write("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+        
+        # Static Title (Visual Cue)
+        f.write(f"Dialogue: 0,0:00:00.00,{end_ass},Title,,0,0,0,,{visual_cue}\n")
+        
+        # Kinetic Captions
+        for i, word in enumerate(word_list):
+            st = _seconds_to_ass_time(word["start"])
+            et = _seconds_to_ass_time(word["end"])
+            f.write(f"Dialogue: 1,{st},{et},Kinetic,,0,0,0,,{word['text'].upper()}\n")
+
+
+def generate_intro_video(
+    hook_data: dict,
+    index: int,
+    language: str = "en",
+    source_video_path: str = None,
+) -> str:
+    """
+    Generate the overhaul intro video:
+    1. Snippet of cropped video (brightened).
+    2. Ducked original audio + AI hook audio.
+    3. Bold hook text with background container.
+    """
+    if isinstance(hook_data, str):
+        visual_cue = "WATCH THIS" if language == "en" else "LIHAT INI"
+        tts_hook   = hook_data
+    else:
+        visual_cue = hook_data.get("visual_cue", "WATCH THIS").upper()
+        tts_hook   = hook_data.get("tts_hook", "")
+
+    audio_file  = f"temp_hook_{index}.mp3"
+    intro_raw   = f"temp_intro_raw_{index}.mp4"
+    intro_final = f"temp_intro_{index}.mp4"
+    intro_ass   = f"temp_hook_{index}.ass"
+
+    # Step 1: TTS
+    voice = "id-ID-ArdiNeural" if language == "id" else "en-US-ChristopherNeural"
+    try:
+        submaker = _run_async(_generate_tts_with_boundaries(tts_hook, voice, audio_file))
     except Exception as e:
-        print(f"Failed to generate TTS: {e}")
+        print(f"[intro {index}] TTS failed: {e}")
         return None
 
-    # Get audio duration
+    duration = 4.0
     try:
-        dur_cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_file]
-        dur_raw = subprocess.check_output(dur_cmd).decode('utf-8').strip()
+        dur_raw = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", audio_file]).decode("utf-8").strip()
         duration = float(dur_raw)
     except:
-        duration = 4.0 # Fallback
+        pass
+    total_dur = duration + 0.3
 
-    # 2. Extract background image if possible
-    has_custom_bg = False
+    # Step 2: Background Selection & Filter
+    # We use source_video_path as the background if it exists (now it's vertical cropped clip)
     if source_video_path and os.path.exists(source_video_path):
-        has_custom_bg = extract_representative_frame(source_video_path, bg_image)
-
-    # 3. Generate Intro Video from visual background
-    # Omit avatar.png use a very clean, premium slate-dark background or extracted frame
-    if has_custom_bg:
-        # Glassmorphism effect: Scale to 9:16 (fill), Blur, Dark Overlay
-        # [0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,boxblur=20:5,format=yuv420p[bg];
-        # drawbox=y=0:color=black@0.6:t=fill[v]
-        video_input_args = ["-loop", "1", "-t", str(duration + 0.5), "-i", bg_image]
-        filter_complex = (
-            "[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,"
-            "format=yuv420p[bg];"
-            "[bg]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.45:t=fill[v]"
-        )
+        video_input = ["-ss", "0", "-t", str(total_dur), "-i", source_video_path]
+        # Filter: Brighten and slight Contrast boost
+        filter_v = "eq=brightness=0.12:contrast=1.15:saturation=1.1,format=yuv420p"
+        audio_map = "[0:a]volume=0.15[a_bg]; [1:a]volume=1.0[a_voice]; [a_bg][a_voice]amix=inputs=2:duration=first"
     else:
-        video_input_args = ["-f", "lavfi", "-i", f"color=c=#0f172a:s=720x1280:d={duration + 0.5}"]
-        filter_complex = "[0:v]format=yuv420p[v]"
+        video_input = ["-f", "lavfi", "-i", f"color=c=#0f172a:s=720x1280:d={total_dur}"]
+        filter_v = "format=yuv420p"
+        audio_map = "1:a:0"
 
+    # Step 3: Subtitles
+    srt_content = submaker.get_srt()
+    word_list   = _parse_srt_to_word_list(srt_content)
+    _build_ass_subtitles(visual_cue, word_list, duration, intro_ass, language)
+
+    # Step 4: Final Render (Combine and Burn)
+    abs_ass = os.path.abspath(intro_ass).replace("\\", "/").replace(":", "\\:")
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-        *video_input_args,
+        *video_input,
         "-i", audio_file,
-        "-filter_complex", filter_complex,
-        "-map", "[v]", "-map", "1:a:0?",
-        "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-tune", "film",
-        "-pix_fmt", "yuv420p",
+        "-filter_complex", f"[0:v]{filter_v},ass='{abs_ass}'[v]; {audio_map}[a]",
+        "-map", "[v]", "-map", "[a]",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
         "-c:a", "aac", "-b:a", "192k",
-        "-movflags", "+faststart",
-        "-t", str(duration + 0.5),  # Add half second padding
-        intro_no_sub
+        "-t", str(total_dur),
+        intro_final
     ]
-
+    
     try:
-        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        subprocess.run(cmd, check=True)
     except Exception as e:
-        print(f"Failed to generate intro video: {e}")
+        print(f"[intro {index}] Final render failed: {e}")
+        # Final fallback: just try to copy the audio if possible or return None
         return None
 
-    # 3. Create simple SRT for the intro
-    # We want it to be matching the overall length
-    hours = int(duration // 3600)
-    minutes = int((duration % 3600) // 60)
-    secs = int(duration % 60)
-    millis = int((duration % 1) * 1000)
-    end_time = f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
-    
-    with open(intro_srt, "w", encoding="utf-8") as f:
-        f.write("1\n")
-        f.write(f"00:00:00,000 --> {end_time}\n")
-        f.write(f"{hook_text.upper()}\n\n")
+    _cleanup(audio_file, intro_ass)
+    return intro_final
 
-    # 4. Burn subtitle onto intro video in the MIDDLE of the screen
-    # Alignment=3 is middle-center. Reduced FontSize to 24 as requested.
-    intro_style = "FontName=Arial,FontSize=24,Bold=2,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=1,Alignment=3"
-    from core.transcriber import burn_subtitle
-    if not burn_subtitle(intro_no_sub, intro_srt, intro_with_sub, style_str=intro_style):
-        os.rename(intro_no_sub, intro_with_sub)
 
-    # Cleanup intermediate files
-    for path in [audio_file, intro_no_sub, intro_srt, bg_image]:
-         if os.path.exists(path):
-            os.remove(path)
-
-    return intro_with_sub
-
-def refine_segments_semantically(transcript: list, heatmap_results: list, language: str = "en", max_duration: int = 60) -> list:
+def refine_segments_semantically(
+    transcript: list,
+    heatmap_results: list,
+    language: str = "en",
+    max_duration: int = 60,
+) -> list:
     """Refine heatmap segments using the transcript and GPT-4o/DeepSeek to ensure complete topics."""
     if not transcript:
         return heatmap_results
 
-    import json
-    
-    # 1. Prepare a condensed transcript for the LLM
     transcript_text = ""
     for entry in transcript:
         transcript_text += f"[{int(entry['start'])}] {entry['text']}\n"
-    
-    transcript_text = transcript_text[:50000] # Safety limit
-    
-    # 2. Prepare heatmap windows
-    heatmap_str = json.dumps([{ "start": h["start"], "score": h["score"] } for h in heatmap_results])
-    
+    transcript_text = transcript_text[:50000]
+
+    heatmap_str = json.dumps(
+        [{"start": h["start"], "score": h["score"]} for h in heatmap_results]
+    )
+
     if language == "id":
         if not heatmap_results:
             task_description = (
@@ -299,7 +413,7 @@ def refine_segments_semantically(transcript: list, heatmap_results: list, langua
             f"{heatmap_instruction}"
             "Keluarkan respons dalam format JSON murni: list of objects dengan kunci 'start', 'duration', 'score', dan 'topic_summary'."
         )
-    else: # English
+    else:
         if not heatmap_results:
             task_description = (
                 "THIS VIDEO HAS NO HEATMAP DATA. Your task is to scan the transcript and identify 3-8 "
@@ -326,48 +440,45 @@ def refine_segments_semantically(transcript: list, heatmap_results: list, langua
     if content:
         try:
             data = json.loads(content)
-            # Handle different potential JSON structures from the LLM
             refined = data.get("segments", data.get("clips", data.get("shorts", data)))
             if isinstance(refined, list):
-                # Sort by score for consistency
                 refined.sort(key=lambda x: x.get("score", 0), reverse=True)
                 return refined
         except Exception as e:
             print(f"Error refining segments AI: {e}")
-            
+
     return heatmap_results
 
+
 def concat_videos(intro_video: str, main_video: str, output_file: str) -> bool:
-    """Concatenates the intro video and the main cropped video (Prepend intro)."""
+    """Concatenate the intro and main clip into a single 720x1280 output file."""
     print("  Concatenating educational intro at the beginning of the clip...")
-    
+
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-i", intro_video,
         "-i", main_video,
         "-filter_complex",
-        "[0:v]scale=720:1280:flags=lanczos,setsar=1/1[v0]; "
-        "[1:v]scale=720:1280:flags=lanczos,setsar=1/1[v1]; "
-        "[0:a]aresample=48000,aformat=channel_layouts=stereo[a0]; "
-        "[1:a]aresample=48000,aformat=channel_layouts=stereo[a1]; "
-        "[v0][a0][v1][a1]concat=n=2:v=1:a=1[outv][outa]",
+        (
+            "[0:v]scale=720:1280:flags=lanczos,setsar=1/1[v0]; "
+            "[1:v]scale=720:1280:flags=lanczos,setsar=1/1[v1]; "
+            "[0:a]aresample=48000,aformat=channel_layouts=stereo[a0]; "
+            "[1:a]aresample=48000,aformat=channel_layouts=stereo[a1]; "
+            "[v0][a0][v1][a1]concat=n=2:v=1:a=1[outv][outa]"
+        ),
         "-map", "[outv]", "-map", "[outa]",
         "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-tune", "film",
         "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart",
-        output_file
+        output_file,
     ]
 
     try:
-        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        return True
-    except subprocess.CalledProcessError as e:
-        print(f"Concatenation failed: {e.stderr}")
-        return False
-
-    try:
-        subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        subprocess.run(
+            cmd, check=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
         return True
     except subprocess.CalledProcessError as e:
         print(f"Concatenation failed: {e.stderr}")

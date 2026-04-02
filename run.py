@@ -75,18 +75,6 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
             )
             subtitle_generated = success
 
-        if add_education_intro:
-            from core.educational import generate_educational_hook, generate_intro_video
-            if subtitle_generated and transcribed_text.strip():
-                print("  Generating educational hook...")
-                hook_text = generate_educational_hook(transcribed_text, language=hook_language, video_context=video_context)
-                print(f"  Generated hook: '{hook_text}'")
-                
-                print("  Generating intro video...")
-                intro_video = generate_intro_video(hook_text, index, language=hook_language, source_video_path=temp_file)
-            else:
-                print("  Failed to transcribe or empty transcript. Skipping educational intro.")
-
         if crop_mode == "auto_track":
             print("  Applying Dynamic Face Tracking Crop...")
             process_video_dynamic_tracking(temp_file, cropped_file)
@@ -95,6 +83,20 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
             process_video_ffmpeg(temp_file, cropped_file, crop_mode, TOP_HEIGHT, BOTTOM_HEIGHT)
 
         os.remove(temp_file)
+
+        # 1. GENERATE EDUCATIONAL INTRO (AFTER CROPPING)
+        if add_education_intro:
+            from core.educational import generate_educational_hook, generate_intro_video
+            if subtitle_generated and transcribed_text.strip():
+                print("  Generating educational hook...")
+                hook_data = generate_educational_hook(transcribed_text, language=hook_language, video_context=video_context)
+                print(f"  Generated hook: '{hook_data}'")
+                
+                print("  Generating intro video (from cropped clip)...")
+                # source_video_path is now the cropped_file (vertical)
+                intro_video = generate_intro_video(hook_data, index, language=hook_language, source_video_path=cropped_file)
+            else:
+                print("  Failed to transcribe or empty transcript. Skipping educational intro.")
 
         # If subtitle is successfully generated, burn it
         if use_subtitle:
