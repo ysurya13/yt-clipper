@@ -66,3 +66,8 @@ debug_*.py
 # Credentials — never commit these
 client_secret.json
 token.json
+
+
+# database
+*.db
+*.sqlite
