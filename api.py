@@ -258,8 +258,29 @@ def upload_youtube_endpoint(req: UploadRequest):
     success, result = upload_to_youtube(str(safe_file), req.title, req.description, tags=tags, privacy_status=req.visibility)
     if success:
         # Persistence: Update DB with link
-        update_upload_link(safe_file.name, f"https://youtube.com/shorts/{result}")
+        update_upload_link(safe_file.name, f"https://youtube.com/shorts/{result}", platform='youtube')
         return {"status": "success", "video_id": result, "link": f"https://youtube.com/shorts/{result}"}
+    raise HTTPException(status_code=500, detail=str(result))
+
+@app.post("/api/upload_instagram")
+def upload_instagram_endpoint(req: UploadRequest):
+    from core.instagram_uploader import upload_reel
+    CLIPS_DIR = pathlib.Path("clips").resolve()
+    requested = pathlib.Path(req.video_path.lstrip('/'))
+    safe_file = (CLIPS_DIR / requested.name).resolve()
+    
+    if not str(safe_file).startswith(str(CLIPS_DIR) + os.sep) and safe_file != CLIPS_DIR:
+        raise HTTPException(status_code=400, detail="Invalid path")
+        
+    tags = [t.strip('#') for t in req.description.split() if t.startswith('#')]
+    success, result = upload_reel(str(safe_file), f"{req.title}\n\n{req.description}", hashtags=tags)
+    
+    if success:
+        # Note: instagrapi doesn't provide a direct link like youtube, but we can store the PK (media ID)
+        # For now, we'll mark it as uploaded on Instagram.
+        update_upload_link(safe_file.name, f"instagram://media/{result}", platform='instagram')
+        return {"status": "success", "media_id": result, "message": "Reel uploaded successfully!"}
+        
     raise HTTPException(status_code=500, detail=str(result))
 
 # Serve clips

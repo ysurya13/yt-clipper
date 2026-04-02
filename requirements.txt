@@ -5,3 +5,4 @@ edge-tts>=7.0.0
 python-dotenv>=1.0.0
 mediapipe>=0.10.0
 opencv-python>=4.8.0
+instagrapi>=2.1.1

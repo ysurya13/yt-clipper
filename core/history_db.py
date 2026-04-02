@@ -20,29 +20,38 @@ def init_db():
             title TEXT,
             caption TEXT,
             upload_link TEXT,
+            upload_link_ig TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     ''')
+    
+    # Migration: Check if upload_link_ig exists, if not add it
+    cursor.execute("PRAGMA table_info(clips_history)")
+    columns = [column[1] for column in cursor.fetchall()]
+    if 'upload_link_ig' not in columns:
+        print("  [DB] Migrating: Adding upload_link_ig column...")
+        cursor.execute("ALTER TABLE clips_history ADD COLUMN upload_link_ig TEXT")
+        
     conn.commit()
     conn.close()
 
-def add_clip(video_id, clip_filename, title, caption, upload_link=None):
+def add_clip(video_id, clip_filename, title, caption, upload_link=None, upload_link_ig=None):
     db_path = get_db_path()
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
     try:
         cursor.execute('''
-            INSERT INTO clips_history (video_id, clip_filename, title, caption, upload_link)
-            VALUES (?, ?, ?, ?, ?)
-        ''', (video_id, clip_filename, title, caption, upload_link))
+            INSERT INTO clips_history (video_id, clip_filename, title, caption, upload_link, upload_link_ig)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ''', (video_id, clip_filename, title, caption, upload_link, upload_link_ig))
         conn.commit()
         return cursor.lastrowid
     except sqlite3.IntegrityError:
         # Already exists, update maybe?
         cursor.execute('''
-            UPDATE clips_history SET title = ?, caption = ?, upload_link = ?
+            UPDATE clips_history SET title = ?, caption = ?, upload_link = ?, upload_link_ig = ?
             WHERE clip_filename = ?
-        ''', (title, caption, upload_link, clip_filename))
+        ''', (title, caption, upload_link, upload_link_ig, clip_filename))
         conn.commit()
     finally:
         conn.close()
@@ -57,12 +66,15 @@ def get_history():
     conn.close()
     return [dict(row) for row in rows]
 
-def update_upload_link(clip_filename, upload_link):
+def update_upload_link(clip_filename, upload_link, platform='youtube'):
     db_path = get_db_path()
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
-    cursor.execute('''
-        UPDATE clips_history SET upload_link = ? WHERE clip_filename = ?
+    
+    column = 'upload_link_ig' if platform == 'instagram' else 'upload_link'
+    
+    cursor.execute(f'''
+        UPDATE clips_history SET {column} = ? WHERE clip_filename = ?
     ''', (upload_link, clip_filename))
     conn.commit()
     conn.close()

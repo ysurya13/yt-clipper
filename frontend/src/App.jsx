@@ -23,6 +23,7 @@ function App() {
   const [taskId, setTaskId] = useState(null)
   const [generatedClips, setGeneratedClips] = useState([])
   const [uploadStatus, setUploadStatus] = useState({})
+  const [instagramStatus, setInstagramStatus] = useState({})
   const [uploadVisibility, setUploadVisibility] = useState({})
   const [downloading, setDownloading] = useState({})
   
@@ -65,6 +66,37 @@ function App() {
     } catch (err) {
       alert('Error uploading: ' + err)
       setUploadStatus(prev => ({ ...prev, [vidUrl]: 'failed' }))
+    }
+  }
+
+  const handleInstagramUpload = async (vidUrl, title, caption) => {
+    setInstagramStatus(prev => ({ ...prev, [vidUrl]: 'uploading' }))
+    try {
+      const response = await fetch('http://localhost:8000/api/upload_instagram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video_path: vidUrl,
+          title: title || 'Viral Reel',
+          description: caption || '#reels #viral',
+        })
+      })
+      const data = await response.json()
+      if (response.ok) {
+        setInstagramStatus(prev => ({ ...prev, [vidUrl]: 'success' }))
+        // Sync local history state
+        setHistory(prev => prev.map(h => 
+          (`/clips/${h.clip_filename}` === vidUrl) 
+          ? { ...h, upload_link_ig: data.media_id } 
+          : h
+        ))
+      } else {
+        alert('Instagram upload failed: ' + data.detail)
+        setInstagramStatus(prev => ({ ...prev, [vidUrl]: 'failed' }))
+      }
+    } catch (err) {
+      alert('Error uploading to Instagram: ' + err)
+      setInstagramStatus(prev => ({ ...prev, [vidUrl]: 'failed' }))
     }
   }
 
@@ -470,6 +502,9 @@ function App() {
                         const isUploading = status === 'uploading'
                         const isLive = status?.startsWith('http')
                         const isFailed = status === 'failed'
+                        const status_ig = instagramStatus[vidUrl]
+                        const isUploadingIg = status_ig === 'uploading'
+                        const isFailedIg = status_ig === 'failed'
 
                         return (
                           <tr key={i} className="clip-row">
@@ -547,6 +582,26 @@ function App() {
                                     }
                                   </button>
                                 )}
+                                
+                                {/* Instagram Upload */}
+                                {status_ig === 'success' ? (
+                                  <div className="tbl-btn tbl-btn-live">
+                                    <CheckCircle size={13} /> IG Ready
+                                  </div>
+                                ) : (
+                                  <button
+                                    onClick={() => handleInstagramUpload(vidUrl, title, caption)}
+                                    disabled={isUploadingIg}
+                                    className={`tbl-btn ${isFailedIg ? 'tbl-btn-retry' : 'tbl-btn-instagram'}`}
+                                  >
+                                    {isUploadingIg
+                                      ? <><Loader size={13} className="spinner" /> Posting...</>
+                                      : isFailedIg
+                                        ? <>↺ Retry IG</>
+                                        : <><Smartphone size={13} /> Instagram</>
+                                    }
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -621,7 +676,13 @@ function App() {
                           </td>
                           <td className="clip-td-details">
                             <div className="font-bold text-lg mb-1">{item.title}</div>
-                            <div className="text-muted text-sm line-clamp-2 max-w-sm">{item.caption}</div>
+                            <div className="text-muted text-sm" style={{
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              lineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden'
+                            }}>{item.caption}</div>
                             <div className="mt-2 flex items-center gap-2">
                                <span className="source-tag">YT: {item.video_id}</span>
                             </div>
@@ -664,6 +725,27 @@ function App() {
                                   </button>
                                 </>
                               )}
+
+                              {/* Instagram Upload (History) */}
+                              {(instagramStatus[vidUrl] === 'success' || item.upload_link_ig) ? (
+                                <div className="tbl-btn tbl-btn-live">
+                                  <CheckCircle size={13} /> IG Ready
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() => handleInstagramUpload(vidUrl, item.title, item.caption)}
+                                  disabled={instagramStatus[vidUrl] === 'uploading'}
+                                  className={`tbl-btn ${instagramStatus[vidUrl] === 'failed' ? 'tbl-btn-retry' : 'tbl-btn-instagram'}`}
+                                >
+                                  {instagramStatus[vidUrl] === 'uploading'
+                                    ? <><Loader size={13} className="spinner" /> Posting...</>
+                                    : instagramStatus[vidUrl] === 'failed'
+                                      ? <>↺ Retry IG</>
+                                      : <><Smartphone size={13} /> Instagram</>
+                                  }
+                                </button>
+                              )}
+
                               <div className="flex gap-2 w-full mt-1">
                                 <button
                                   onClick={() => handleDownload(vidUrl, item.title)}
