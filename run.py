@@ -7,7 +7,8 @@ import warnings
 sys.stdout.reconfigure(encoding='utf-8')
 warnings.filterwarnings("ignore")
 
-from core.downloader import extract_video_id, get_duration, get_heatmap_data, download_segment
+from core.downloader import extract_video_id, get_duration, download_segment
+from core.logic import get_effective_segments
 from core.processor import process_video_ffmpeg, process_video_dynamic_tracking
 from core.transcriber import generate_subtitle, burn_subtitle
 
@@ -201,35 +202,23 @@ def main():
         print("Invalid YouTube link.")
         return
 
-    print("Fetching heatmap data...")
-    heatmap_data = get_heatmap_data(video_id, MIN_SCORE, MAX_DURATION)
+    print("Searching for segments (Heatmap -> AI -> Uniform)...")
+    segments, is_fallback, fallback_type = get_effective_segments(video_id, language=hook_language)
 
-    if not heatmap_data:
-        print("No high-engagement segments found.")
+    if not segments:
+        print("No segments could be identified.")
         return
 
-    total_duration = get_duration(video_id)
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-
-    # 1. Fetch transcript for Semantic Topic Refinement
-    print("Checking for video transcript to refine topics...")
-    from core.downloader import get_video_transcript
-    # Try the target hook language first
-    languages = [hook_language, "id", "en"] if "hook_language" in locals() else ["id", "en"]
-    transcript = get_video_transcript(video_id, languages=languages)
-    
-    if transcript:
-        print("  Transcript found. Refining segments semantically using GPT-4o...")
-        from core.educational import refine_segments_semantically
-        lang = hook_language if "hook_language" in locals() else "en"
-        heatmap_data = refine_segments_semantically(transcript, heatmap_data, language=lang)
+    if is_fallback:
+        print(f"⚠️  No heatmap data available. Using fallback: {fallback_type}")
     else:
-        print("  No transcript available. Falling back to raw heatmap selection.")
+        print(f"✅ Found {len(segments)} high-engagement segments.")
 
-    print(f"Final Selection: {len(heatmap_data)} clips identified.")
+    print(f"Final Selection: {len(segments)} clips identified.")
     
     success_count = 0
-    for item in heatmap_data:
+    total_duration = get_duration(video_id)
+    for item in segments:
         if success_count >= MAX_CLIPS:
             break
 

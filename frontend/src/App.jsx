@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock } from 'lucide-react'
+import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X } from 'lucide-react'
 import './index.css'
 
 function App() {
@@ -17,12 +17,18 @@ function App() {
   const [loadingHistory, setLoadingHistory] = useState(false)
   const [message, setMessage] = useState('')
   const [availableSegments, setAvailableSegments] = useState([])
+  const [isFallback, setIsFallback] = useState(false)
+  const [fallbackType, setFallbackType] = useState(null)
   const [selectedIndices, setSelectedIndices] = useState(new Set())
   const [taskId, setTaskId] = useState(null)
   const [generatedClips, setGeneratedClips] = useState([])
   const [uploadStatus, setUploadStatus] = useState({})
   const [uploadVisibility, setUploadVisibility] = useState({})
   const [downloading, setDownloading] = useState({})
+  
+  // Video Preview State
+  const [previewVideoUrl, setPreviewVideoUrl] = useState(null)
+  const [previewVideoTitle, setPreviewVideoTitle] = useState('')
 
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60)
@@ -103,6 +109,16 @@ function App() {
       setDownloading(prev => ({ ...prev, [vidUrl]: false }))
     }
   }
+
+  const openPreview = (url, title) => {
+    setPreviewVideoUrl(url)
+    setPreviewVideoTitle(title || 'Video Preview')
+  }
+
+  const closePreview = () => {
+    setPreviewVideoUrl(null)
+    setPreviewVideoTitle('')
+  }
   
   const fetchHistory = async () => {
     setLoadingHistory(true)
@@ -164,6 +180,8 @@ function App() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || 'Failed to analyze')
       setAvailableSegments(data.segments)
+      setIsFallback(data.is_fallback || false)
+      setFallbackType(data.fallback_type || null)
       setSelectedIndices(new Set(data.segments.slice(0, 3).map((_, i) => i)))
       setPhase('select')
     } catch (err) {
@@ -234,26 +252,36 @@ function App() {
     return () => clearInterval(interval)
   }, [taskId, phase])
 
+  useEffect(() => {
+    if (previewVideoUrl) {
+      window.history.pushState({ preview: true }, '')
+      const handlePopState = () => closePreview()
+      window.addEventListener('popstate', handlePopState)
+      return () => window.removeEventListener('popstate', handlePopState)
+    }
+  }, [previewVideoUrl])
+
   return (
-    <div className="app-container">
+    <div className="app-container flex-col">
       <div className="blob blob-1"></div>
       <div className="blob blob-2"></div>
 
+      <header className="header z-50 w-full max-w-[1400px]">
+        <div className="logo">
+          <Video size={28} className="text-primary" />
+          <h1>Clipper <span className="text-primary">AI</span></h1>
+        </div>
+        <nav className="nav-menu">
+          <button className={`nav-link ${view === 'studio' ? 'active' : ''}`} onClick={() => { setView('studio'); closePreview(); }}>
+            <Play size={18} /> Studio
+          </button>
+          <button className={`nav-link ${view === 'history' ? 'active' : ''}`} onClick={() => { setView('history'); closePreview(); }}>
+            <History size={18} /> History
+          </button>
+        </nav>
+      </header>
+
       <main className="dashboard z-10 w-full" style={{ maxWidth: '1400px' }}>
-        <header className="header">
-          <div className="logo">
-            <Video size={28} className="text-primary" />
-            <h1>Clipper <span className="text-primary">AI</span></h1>
-          </div>
-          <nav className="nav-menu">
-            <button className={`nav-link ${view === 'studio' ? 'active' : ''}`} onClick={() => setView('studio')}>
-              <Play size={18} /> Studio
-            </button>
-            <button className={`nav-link ${view === 'history' ? 'active' : ''}`} onClick={() => setView('history')}>
-              <History size={18} /> History
-            </button>
-          </nav>
-        </header>
 
         {view === 'studio' ? (
           <>
@@ -382,7 +410,16 @@ function App() {
             {phase === 'select' && (
               <div className="w-full">
                 <div className="flex justify-between items-center mb-4 mt-2">
-                  <h3>Discovered {availableSegments.length} Replay Spikes</h3>
+                  <div className="flex flex-col">
+                    <h3 className="m-0">
+                      {isFallback ? `Identified ${availableSegments.length} Segments` : `Discovered ${availableSegments.length} Replay Spikes`}
+                    </h3>
+                    {isFallback && (
+                      <span className="text-xs text-amber-500 font-medium">
+                        ⚠️ No heatmap data found. Using {fallbackType || 'AI fallback'} instead.
+                      </span>
+                    )}
+                  </div>
                   <span className="text-muted text-sm">{selectedIndices.size} Selected</span>
                 </div>
                 <div className="segments-list">
@@ -438,7 +475,7 @@ function App() {
                           <tr key={i} className="clip-row">
                             {/* Mini video — hover to play */}
                             <td className="clip-td-video">
-                              <div className="clip-thumb-wrap">
+                              <div className="clip-thumb-wrap" onClick={(e) => { e.preventDefault(); e.stopPropagation(); openPreview(vidUrl, title); }}>
                                 <video
                                   src={`http://localhost:8000${vidUrl}`}
                                   preload="metadata"
@@ -448,6 +485,9 @@ function App() {
                                   onMouseEnter={e => e.currentTarget.play()}
                                   onMouseLeave={e => { e.currentTarget.pause(); e.currentTarget.currentTime = 0 }}
                                 />
+                                <div className="thumb-overlay">
+                                  <Play size={20} fill="white" />
+                                </div>
                               </div>
                             </td>
 
@@ -564,7 +604,7 @@ function App() {
                       return (
                         <tr key={item.id} className="clip-row">
                           <td className="clip-td-video">
-                            <div className="clip-thumb-wrap">
+                            <div className="clip-thumb-wrap" onClick={(e) => { e.preventDefault(); e.stopPropagation(); openPreview(vidUrl, item.title); }}>
                               <video
                                 src={`http://localhost:8000${vidUrl}`}
                                 preload="metadata"
@@ -574,6 +614,9 @@ function App() {
                                 onMouseEnter={e => e.currentTarget.play()}
                                 onMouseLeave={e => { e.currentTarget.pause(); e.currentTarget.currentTime = 0 }}
                               />
+                              <div className="thumb-overlay">
+                                <Play size={20} fill="white" />
+                              </div>
                             </div>
                           </td>
                           <td className="clip-td-details">
@@ -647,6 +690,28 @@ function App() {
           </div>
         )}
       </main>
+
+      {/* Video Preview Modal */}
+      {previewVideoUrl && (
+        <div className="modal-overlay" onClick={closePreview}>
+          <div className="modal-content" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title font-bold text-lg">{previewVideoTitle}</h3>
+              <button className="modal-close-btn" onClick={closePreview}>
+                <X size={24} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <video
+                src={`http://localhost:8000${previewVideoUrl}`}
+                controls
+                autoPlay
+                className="modal-video"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

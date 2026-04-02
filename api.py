@@ -10,6 +10,7 @@ from typing import Dict, List, Optional
 from fastapi.staticfiles import StaticFiles
 
 from core.downloader import extract_video_id, get_duration, get_heatmap_data, get_video_context
+from core.logic import get_effective_segments
 from run import proses_satu_clip
 from core.history_db import init_db, add_clip, get_history, update_upload_link, delete_clip, cleanup_stale_data
 
@@ -176,10 +177,18 @@ async def analyze_video(req: AnalyzeRequest):
     video_id = extract_video_id(req.link)
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube link")
-    heatmap_data = get_heatmap_data(video_id, 0.40, 60)
-    if not heatmap_data:
-        raise HTTPException(status_code=404, detail="No high-engagement segments found.")
-    return {"segments": heatmap_data[:10]}
+    
+    # Use unified discovery logic with fallbacks
+    segments, is_fallback, fallback_type = get_effective_segments(video_id, language="en", min_score=0.40, max_duration=60)
+    
+    if not segments:
+        raise HTTPException(status_code=404, detail="No segments could be identified for this video.")
+        
+    return {
+        "segments": segments[:10],
+        "is_fallback": is_fallback,
+        "fallback_type": fallback_type
+    }
 
 @app.post("/api/process")
 async def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks):

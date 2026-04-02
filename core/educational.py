@@ -264,31 +264,49 @@ def refine_segments_semantically(transcript: list, heatmap_results: list, langua
     heatmap_str = json.dumps([{ "start": h["start"], "score": h["score"] } for h in heatmap_results])
     
     if language == "id":
+        if not heatmap_results:
+            task_description = (
+                "VIDEO INI TIDAK MEMILIKI DATA HEATMAP. Tugas Anda adalah memindai seluruh transkrip dan "
+                "mengidentifikasi 3-8 cuplikan (Shorts) yang mengandung topik, nasihat, atau momen paling menarik dan berdiri sendiri."
+            )
+            heatmap_instruction = ""
+        else:
+            task_description = "Tugas Anda adalah mencari cuplikan video terbaik (Topic Clipping) di sekitar area heatmap tertinggi."
+            heatmap_instruction = f"Bantu saya menyesuaikan segmentasi di dekat heatmap peaks ini:\n{heatmap_str}\n\n"
+
         prompt = (
-            "Anda adalah editor YouTube Shorts ahli yang memahami Bahasa Indonesia. "
-            "Saya memiliki transkrip video YouTube dengan timestamp dan daftar area heatmap yang menunjukkan keterlibatan penonton (engagement).\n\n"
-            "Tugas Anda:\n"
-            "Cari cuplikan video terbaik (Topic Clipping) yang:\n"
+            "Anda adalah editor YouTube Shorts ahli yang memahami Bahasa Indonesia.\n"
+            f"{task_description}\n\n"
+            "Kriteria Cuplikan:\n"
             "1. Memiliki durasi 30 - 90 detik.\n"
-            "2. Berlokasi di sekitar atau mencakup area heatmap tertinggi.\n"
-            "3. DIMULAI pada awal kalimat yang menarik (Viral Hook).\n"
-            "4. BERAKHIR pada akhir kalimat yang tuntas atau setelah sebuah poin selesai (Common sense, jangan terpotong).\n\n"
-            "Penting: Pastikan cuplikan tersebut adalah satu kesatuan topik yang lengkap (Complete Topic).\n\n"
-            f"Transkrip:\n{transcript_text}\n\nHeatmap Peaks:\n{heatmap_str}\n\n"
+            "2. DIMULAI pada awal kalimat yang menarik (Viral Hook).\n"
+            "3. BERAKHIR pada akhir kalimat yang tuntas atau setelah sebuah poin selesai (Common sense, jangan terpotong).\n"
+            "4. Pastikan cuplikan tersebut adalah satu kesatuan topik yang lengkap (Complete Topic).\n\n"
+            f"Transkrip:\n{transcript_text}\n\n"
+            f"{heatmap_instruction}"
             "Keluarkan respons dalam format JSON murni: list of objects dengan kunci 'start', 'duration', 'score', dan 'topic_summary'."
         )
-    else:
+    else: # English
+        if not heatmap_results:
+            task_description = (
+                "THIS VIDEO HAS NO HEATMAP DATA. Your task is to scan the transcript and identify 3-8 "
+                "standalone snippets (Shorts) that contain the most engaging, educational, or punchy topics."
+            )
+            heatmap_instruction = ""
+        else:
+            task_description = "Identify the best video segments (Topic Clipping) that are located near or encompass the highest heatmap peaks."
+            heatmap_instruction = f"Heatmap Peaks for reference:\n{heatmap_str}\n\n"
+
         prompt = (
-            "You are an expert YouTube Shorts and TikTok editor. "
-            "I have a video transcript with timestamps and a list of heatmap areas indicating high audience engagement.\n\n"
-            "Your Task:\n"
-            "Identify the best video segments (Topic Clipping) that:\n"
-            "1. Last between 30 - 90 seconds.\n"
-            "2. Are located near or encompass the highest heatmap peaks.\n"
-            "3. START at the beginning of a sentence/hook.\n"
-            "4. END at a natural logical conclusion or sentence end (must be a coherent complete topic).\n\n"
-            "Output the response in strict JSON format as a list of objects with keys: 'start', 'duration', 'score', and 'topic_summary'.\n\n"
-            f"Transcript:\n{transcript_text}\n\nHeatmap Peaks:\n{heatmap_str}"
+            "You are an expert YouTube Shorts and TikTok editor.\n"
+            f"{task_description}\n\n"
+            "Criteria:\n"
+            "1. Duration: 30 - 90 seconds.\n"
+            "2. START at the beginning of a sentence/hook.\n"
+            "3. END at a natural logical conclusion (must be a coherent complete topic).\n\n"
+            f"Transcript:\n{transcript_text}\n\n"
+            f"{heatmap_instruction}"
+            "Output the response in strict JSON format as a list of objects with keys: 'start', 'duration', 'score', and 'topic_summary'."
         )
 
     try:
@@ -301,7 +319,7 @@ def refine_segments_semantically(transcript: list, heatmap_results: list, langua
         )
         data = json.loads(response.choices[0].message.content)
         # Handle different potential JSON structures from the LLM
-        refined = data.get("segments", data.get("clips", data))
+        refined = data.get("segments", data.get("clips", data.get("shorts", data)))
         if isinstance(refined, list):
             # Sort by score for consistency
             refined.sort(key=lambda x: x.get("score", 0), reverse=True)

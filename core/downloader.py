@@ -70,10 +70,10 @@ def get_heatmap_data(video_id, min_score=0.40, max_duration=60):
             res2 = subprocess.run(fallback_cmd, capture_output=True, text=True)
             if res2.stdout:
                 data = json.loads(res2.stdout.strip())
-                heatmap = data.get("heatmap", [])
+                heatmap = data.get("heatmap") or []
         elif res.stdout:
             data = json.loads(res.stdout.strip())
-            heatmap = data.get("heatmap", [])
+            heatmap = data.get("heatmap") or []
     except Exception as e:
         print(f"Failed to fetch heatmap via yt-dlp: {e}")
     results = []
