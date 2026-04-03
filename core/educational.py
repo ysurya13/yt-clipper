@@ -54,42 +54,60 @@ def _call_ai(prompt: str, response_format: str = None, max_tokens: int = 400, te
 
 def generate_social_media_metadata(transcript: str, language: str = "en", video_context: str = "") -> dict:
     """Generate viral Title and Caption based on the transcript using OpenAI/DeepSeek."""
+    fallback = {
+        "title": "Viral Hook!" if language == "en" else "Video Viral!",
+        "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
+    }
+
     if not (transcript.strip() or video_context.strip()):
-        return {
-            "title": "Viral Hook!" if language == "en" else "Video Viral!",
-            "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
-        }
+        return fallback
 
     if language == "id":
         prompt = (
-            "Anda adalah admin media sosial (TikTok, Instagram, YouTube Shorts) yang ahli membuat video viral. "
-            "Baca konteks video YouTube asli dan transkrip cuplikan pendek ini lalu buatkan:\n"
-            "1. 'title': Judul sangat menarik bergaya clickbait wajar yang relevan (Maks 10 kata) lengkapi dengan hashtag relevan.\n"
-            "2. 'caption': Caption yang menarik berdasarkan *video context* dicampur *clip transcript*, lengkapi dengan 3-5 hashtag.\n"
-            "Keluarkan respons dalam format JSON murni dengan persis dua kunci yaitu 'title' dan 'caption'.\n\n"
-            f"Konteks Video Asli:\n{video_context}\n\nTranskrip Cuplikan:\n{transcript}"
+            "Anda adalah ahli strategi konten TikTok dan Instagram Reels. Bacalah konteks video asli dan transkrip di bawah.\n\n"
+            "Tugas: Buat Judul dan Caption yang sangat menarik.\n"
+            "1. 'title': Judul clickbait berkelas (Maks 10 kata) + 1-2 hashtag relevan. JANGAN GUNAKAN KATA 'TITLE'.\n"
+            "2. 'caption': Deskripsi singkat yang membangun rasa ingin tahu + 3-5 hashtag.\n\n"
+            "Gunakan info spesifik dari konteks video agar relevan. JANGAN memberikan jawaban umum.\n\n"
+            f"Konteks Video Asli (Penting untuk Akurasi):\n{video_context}\n\n"
+            f"Transkrip Cuplikan:\n{transcript}\n\n"
+            "Keluarkan respons dalam format JSON murni: { \"title\": \"...\", \"caption\": \"...\" }"
         )
     else:
         prompt = (
-            "You are an expert Social Media Manager for TikTok, Instagram Reels, and YouTube Shorts. "
-            "Using the original YouTube video context and this specific short clip transcript, generate:\n"
-            "1. 'title': A highly engaging, viral-style title tightly related to the context (Max 10 words) with relevant hashtag\n"
-            "2. 'caption': A short engaging caption driving curiosity based on the original video context and clip transcript, including 3-5 relevant hashtags.\n"
-            "Output the response in strict JSON format containing exactly two keys: 'title' and 'caption'.\n\n"
-            f"Original Video Context:\n{video_context}\n\nClip Transcript:\n{transcript}"
+            "You are a professional Social Media Content Strategist. Analyze the video context and transcript below.\n\n"
+            "Task: Generate a viral Title and Caption.\n"
+            "1. 'title': A high-engagement, click-worthy title (Max 10 words) including 1-2 hashtags. DO NOT USE THE WORD 'TITLE' AS THE TITLE.\n"
+            "2. 'caption': A curiosity-driven description based on the specific content + 3-5 hashtags.\n\n"
+            "Be hyper-specific to the entities mentioned in the context. Avoid generic responses.\n\n"
+            f"Original Video Context (Use for accuracy):\n{video_context}\n\n"
+            f"Clip Transcript:\n{transcript}\n\n"
+            "Output the response in strict JSON format: { \"title\": \"...\", \"caption\": \"...\" }"
         )
 
     content = _call_ai(prompt, response_format="json_object", max_tokens=400)
     if content:
         try:
-            return json.loads(content)
+            data = json.loads(content)
+            # Case-insensitive key matching + cleaning generic lazy responses
+            result = {}
+            for k, v in data.items():
+                if k.lower() == "title": result["title"] = v
+                if k.lower() == "caption": result["caption"] = v
+            
+            # If AI is lazy and returns "title" or something too short, use fallback title
+            final_title = result.get("title", "").strip()
+            if not final_title or final_title.lower() == "title" or len(final_title) < 3:
+                result["title"] = fallback["title"]
+            
+            if "caption" not in result:
+                result["caption"] = fallback["caption"]
+                
+            return result
         except Exception as e:
-            print(f"Error parsing AI response: {e}")
+            print(f"Error parsing AI metadata response: {e}")
 
-    return {
-        "title": "Viral Hook!" if language == "en" else "Video Viral!",
-        "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
-    }
+    return fallback
 
 
 def generate_educational_hook(transcript: str, language: str = "en", video_context: str = "") -> dict:
@@ -101,24 +119,34 @@ def generate_educational_hook(transcript: str, language: str = "en", video_conte
 
     if language == "id":
         prompt = (
-            "Anda adalah editor YouTube Shorts viral. Bacalah transkrip berikut.\n"
-            "Tugas: Buat 'Visual Cue' dan 'TTS Hook' yang membuka 'Information Gap' (Curiosity).\n"
-            "Visual Cue: 4-7 kata besar, sangat clickbait, menantang rasa ingin tahu, spesifik clip video, gunakan nama tokoh yang ada di video (contoh: 'RAHASIA TERSEMBUNYI DR. TIRTA ...', 'JANGAN SKIP ILMU RADITYA DIKA INI...').\n"
-            "TTS Hook: 1 kalimat (8-12 kata) yang membuat penonton harus menonton sampai habis untuk tahu jawabannya.\n"
-            "Jangan meringkas; buatlah mereka bertanya-tanya.\n\n"
-            "Format JSON: { \"visual_cue\": \"...\", \"tts_hook\": \"...\" }\n\n"
-            f"Transkrip:\n{transcript}"
+            "Anda adalah editor YouTube Shorts viral tingkat dunia. Bacalah transkrip klip dan konteks video di bawah ini.\n\n"
+            "Tugas: Buat 'Visual Cue' dan 'TTS Hook' yang MEMAKSA penonton berhenti scrolling (Stop the scroll!).\n"
+            "Strategi: Gunakan 'Information Gap' atau 'Counter-Intuitive Insight'. Jangan berbohong, tapi soroti bagian paling mengejutkan atau berharga.\n\n"
+            "Visual Cue (Teks di Layar):\n"
+            "- 3-6 kata besar, sangat bold.\n"
+            "- Harus spesifik! Sebutkan nama tokoh atau topik unik (contoh: 'TRIK RAHASIA [NAMA]', '[TOPIK] YANG SALAH', 'JANGAN LAKUKAN INI!').\n\n"
+            "TTS Hook (Suara Narasi):\n"
+            "- 1 kalimat (8-12 kata) yang membuat penonton harus menonton sampai habis.\n"
+            "- Mulailah dengan kata-kata yang memicu emosi atau rasa penasaran: 'Tahukah Anda...', 'Alasan kenapa...', 'Inilah momen saat...'.\n\n"
+            "DILARANG MERINGKAS. Berikan pertanyaan atau pernyataan yang menggantung.\n\n"
+            f"Konteks Video Asli (Gunakan ini untuk akurasi info):\n{video_context}\n\n"
+            f"Transkrip Klip:\n{transcript}\n\n"
+            "Format JSON: { \"visual_cue\": \"...\", \"tts_hook\": \"...\" }"
         )
     else:
         prompt = (
-            "You are a viral YouTube Shorts editor expert at psychological hooks.\n"
-            "Task: Create a 'Visual Cue' and a 'TTS Hook' that opens an 'Information Gap'.\n"
-            "Visual Cue: 4-7 punchy, bold words for a screen title, specific clip video, use the name of the person in the video (e.g., 'THE HIDDEN TRUTH DR. TIRTA...', 'FIND OUT WHY ANDREW TATE ...').\n"
-            "TTS Hook: 1 sentence (8-12 words) that creates high curiosity or a challenge.\n"
-            "Example transformation: 'Joe Rogan talks about aliens' -> 'Why Joe Rogan is terrified of this specific planet.'\n"
-            "Do NOT summarize; open a question in the viewer's mind.\n\n"
-            "Format JSON: { \"visual_cue\": \"...\", \"tts_hook\": \"...\" }\n\n"
-            f"Transcript:\n{transcript}"
+            "You are a world-class viral YouTube Shorts editor. Read the clip transcript and video context below.\n\n"
+            "Task: Create a 'Visual Cue' and a 'TTS Hook' that FORCES the viewer to stop scrolling (Information Gap strategy).\n"
+            "Strategy: Reveal a shocking truth, a specific secret, or a counter-intuitive insight found in this clip. Do NOT summarize.\n\n"
+            "Visual Cue (On-screen Text):\n"
+            "- 3-6 punchy, bold words.\n"
+            "- Be hyper-specific! Use the name of the person or the specific core topic (e.g., '[NAME]\'S BIGGEST MISTAKE', 'THE TRUTH ABOUT [TOPIC]').\n\n"
+            "TTS Hook (Narration Script):\n"
+            "- 1 sentence (8-12 words) that creates high stakes or curiosity.\n"
+            "- Start with strong triggers: 'Most people don\'t realize...', 'This is why...', 'The moment everything changed...'.\n\n"
+            f"Original Video Context (Use for accuracy):\n{video_context}\n\n"
+            f"Clip Transcript:\n{transcript}\n\n"
+            "Format JSON: { \"visual_cue\": \"...\", \"tts_hook\": \"...\" }"
         )
 
     content = _call_ai(prompt, response_format="json_object", max_tokens=150)

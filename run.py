@@ -205,6 +205,7 @@ def main():
         return
 
     print("Searching for segments (Heatmap -> AI -> Uniform)...")
+    video_context = get_video_context(video_id)
     segments, is_fallback, fallback_type = get_effective_segments(video_id, language=hook_language)
 
     if not segments:
@@ -224,7 +225,8 @@ def main():
         if success_count >= MAX_CLIPS:
             break
 
-        if proses_satu_clip(video_id, item, success_count + 1, total_duration, crop_mode, use_subtitle, add_education_intro=add_education_intro, hook_language=hook_language):
+        topic_summary = item.get("topic_summary", "")
+        if proses_satu_clip(video_id, item, success_count + 1, total_duration, crop_mode, use_subtitle, add_education_intro=add_education_intro, hook_language=hook_language, video_context=f"{video_context}\n\nClip Topic: {topic_summary}" if topic_summary else video_context):
             success_count += 1
 
     print(f"\nFinished processing. {success_count} clip(s) saved to '{OUTPUT_DIR}'.")
