@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw } from 'lucide-react'
+import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw, Plus } from 'lucide-react'
 import './index.css'
 
 function App() {
@@ -42,6 +42,9 @@ function App() {
   // Video Preview State
   const [previewVideoUrl, setPreviewVideoUrl] = useState(null)
   const [previewVideoTitle, setPreviewVideoTitle] = useState('')
+  
+  // UI State
+  const [showAddNiche, setShowAddNiche] = useState(false)
 
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60)
@@ -248,6 +251,7 @@ function App() {
       })
       if (res.ok) {
         setNewNiche({ id: '', user: '', pass: '', file: null })
+        setShowAddNiche(false)
         fetchAccounts()
         alert('Niche added successfully!')
       } else {
@@ -957,156 +961,298 @@ function App() {
             )}
           </div>
         ) : (
-          <div className="accounts-view glass-panel w-full mt-4">
-            <div className="flex justify-between items-center mb-6">
+          <div className="accounts-view w-full mt-4">
+            <div className="flex justify-between items-end mb-8">
               <div>
-                <h2 className="panel-title mb-0"><Settings size={20} /> Management IDs (Niches)</h2>
-                <p className="text-muted text-sm">Configure multi-platform account sets for different content niches.</p>
+                <h2 className="text-3xl font-bold mb-2 flex items-center gap-3">
+                  <Settings size={32} className="text-primary" /> 
+                  Management Center
+                </h2>
+                <p className="text-muted text-lg">Orchestrate your multi-platform content ecosystem.</p>
+              </div>
+                <button 
+                  onClick={() => setShowAddNiche(true)}
+                  className="generate-btn w-auto px-6 py-2.5 rounded-xl flex items-center gap-2"
+                >
+                  <Plus size={18} /> Create New Niche
+                </button>
+            </div>
+
+            <div className="account-stats-banner">
+              <div className="stat-card">
+                <span className="stat-label">Active Niches</span>
+                <span className="stat-value">{accountSets.length}</span>
+              </div>
+              <div className="stat-card">
+                <span className="stat-label">Platforms Linked</span>
+                <span className="stat-value">{accountSets.reduce((acc, curr) => acc + (curr.yt_token_path ? 1 : 0) + 1, 0)}</span>
+              </div>
+              <div className="stat-card">
+                <span className="stat-label">System Health</span>
+                <span className="stat-value text-success">Optimal</span>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-              {/* Add New Niche */}
-              <div className="p-6 bg-white/5 rounded-xl border border-white/10">
-                <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><CheckCircle size={18} className="text-primary"/> Add New Account Set</h3>
-                <form onSubmit={handleAddAccount} className="space-y-4">
-                  <div>
-                    <label className="block text-xs uppercase tracking-wider text-muted mb-1">Niche Name (e.g. news, gaming)</label>
-                    <input 
-                      type="text" required className="input-field" 
-                      placeholder="niche-id" 
-                      value={newNiche.id}
-                      onChange={e => setNewNiche({...newNiche, id: e.target.value.toLowerCase().replace(/\s+/g, '-')})}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs uppercase tracking-wider text-muted mb-1">IG Username</label>
-                      <input 
-                        type="text" required className="input-field"
-                        value={newNiche.user}
-                        onChange={e => setNewNiche({...newNiche, user: e.target.value})}
-                      />
+            <div className="accounts-grid">
+              {accountLoading ? (
+                 <div className="col-span-full flex justify-center p-20"><Loader className="spinner" size={48} /></div>
+              ) : accountSets.length === 0 ? (
+                 <div 
+                   className="col-span-full add-account-card h-64"
+                   onClick={() => setShowAddNiche(true)}
+                 >
+                    <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-4">
+                      <Plus size={32} className="text-primary" />
                     </div>
-                    <div>
-                      <label className="block text-xs uppercase tracking-wider text-muted mb-1">IG Password</label>
-                      <input 
-                        type="password" required className="input-field"
-                        value={newNiche.pass}
-                        onChange={e => setNewNiche({...newNiche, pass: e.target.value})}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs uppercase tracking-wider text-muted mb-1">YouTube client_secret.json</label>
-                    <input 
-                      type="file" accept=".json" required className="input-field py-2" 
-                      onChange={e => setNewNiche({...newNiche, file: e.target.files[0]})}
-                    />
-                  </div>
-                  <button type="submit" className="generate-btn w-full mt-4">Create Niche Set</button>
-                </form>
-              </div>
-
-              {/* Existing Niches */}
-              <div className="space-y-4">
-                <h3 className="text-lg font-bold mb-4">Existing Accounts</h3>
-                {accountLoading ? (
-                   <div className="flex justify-center p-12"><Loader className="spinner" /></div>
-                ) : accountSets.length === 0 ? (
-                   <p className="text-muted italic">No account sets configured yet.</p>
-                ) : (
-                  accountSets.map(acc => (
-                    <div key={acc.management_id} className="p-4 bg-white/5 rounded-lg border border-white/10 flex justify-between items-center group">
+                    <h3 className="text-xl font-bold">No niches found</h3>
+                    <p className="text-muted">Click here to establish your first content niche.</p>
+                 </div>
+              ) : (
+                accountSets.map(acc => (
+                  <div key={acc.management_id} className="account-card group">
+                    <div className="account-card-header">
                       <div>
-                        <div className="font-bold text-lg mb-1 flex items-center gap-2">
-                           <div className="w-2 h-2 rounded-full bg-primary" />
-                           {acc.management_id.toUpperCase()}
-                        </div>
-                        <div className="flex gap-3 text-xs">
-                          <span className={acc.yt_token_path ? 'text-success' : 'text-amber-400'}>
-                            {acc.yt_token_path ? '✅ YouTube Connected' : '⏳ YouTube Pending'}
-                          </span>
-                          <span className="text-success">✅ Instagram Ready</span>
-                        </div>
+                        <div className="niche-badge mb-3">{acc.management_id}</div>
+                        <h3 className="text-xl font-bold tracking-tight">
+                          {acc.management_id.charAt(0).toUpperCase() + acc.management_id.slice(1)} Channel
+                        </h3>
                       </div>
-                      <div className="flex gap-2">
-                         {!acc.yt_token_path && (
-                           <button onClick={() => handleConnectYoutube(acc.management_id)} className="tbl-btn tbl-btn-upload">Connect YT</button>
-                         )}
-                         <button onClick={() => handleIgChallengeInit(acc.management_id)} className="tbl-btn tbl-btn-upload bg-orange-500/20 text-orange-400 hover:bg-orange-500/30">Fix IG</button>
-                         <button onClick={() => handleIgReset(acc.management_id)} className="tbl-btn bg-white/10 text-white hover:bg-white/20 px-2" title="Reset Session"><RefreshCw size={14}/></button>
-                         <button onClick={() => handleDeleteAccount(acc.management_id)} className="tbl-btn tbl-btn-delete px-3"><Trash2 size={16}/></button>
+                      <button 
+                        onClick={() => handleDeleteAccount(acc.management_id)}
+                        className="p-2 text-muted hover:text-error transition-colors rounded-lg hover:bg-error/10"
+                      >
+                        <Trash2 size={18} />
+                      </button>
+                    </div>
+
+                    <div className="platform-status-list">
+                      {/* YouTube Platform */}
+                      <div className="platform-item">
+                        <div className="platform-icon-box" style={{ color: '#FF0000' }}>
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8zM9.7 15.5V8.5l6.3 3.5-6.3 3.5z"/></svg>
+                        </div>
+                        <div className="platform-info">
+                          <span className="platform-name">YouTube Shorts</span>
+                          <span className="platform-status-text">{acc.yt_token_path ? 'Authorized' : 'Pending Setup'}</span>
+                        </div>
+                        <div className={`status-dot ${acc.yt_token_path ? 'active' : 'pending'}`} />
+                      </div>
+
+                      {/* Instagram Platform */}
+                      <div className="platform-item">
+                        <div className="platform-icon-box" style={{ background: 'linear-gradient(45deg, #f09433, #bc1888)' }}>
+                          <Smartphone size={20} color="white" />
+                        </div>
+                        <div className="platform-info">
+                          <span className="platform-name">Instagram Reels</span>
+                          <span className="platform-status-text">Active Session</span>
+                        </div>
+                        <div className="status-dot active" />
                       </div>
                     </div>
-                  ))
-                )}
-              </div>
+
+                    <div className="account-card-actions">
+                      {!acc.yt_token_path && (
+                        <button 
+                          onClick={() => handleConnectYoutube(acc.management_id)} 
+                          className="tbl-btn tbl-btn-upload"
+                        >
+                          Auth YouTube
+                        </button>
+                      )}
+                      <button 
+                        onClick={() => handleIgChallengeInit(acc.management_id)} 
+                        className="tbl-btn bg-white/5 border border-white/10 hover:bg-white/10"
+                      >
+                         Re-verify IG
+                      </button>
+                      <button 
+                        onClick={() => handleIgReset(acc.management_id)} 
+                        className="p-2 bg-white/5 border border-white/10 rounded-lg hover:bg-white/10 text-muted hover:text-white"
+                        title="Reset Session"
+                      >
+                        <RefreshCw size={16}/>
+                      </button>
+                    </div>
+                    
+                    {/* Hover Glow Effect */}
+                    <div className="absolute inset-0 opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity duration-500" 
+                         style={{ background: 'radial-gradient(circle at top right, var(--primary-glow), transparent 60%)' }} />
+                  </div>
+                ))
+              )}
+              
+              {accountSets.length > 0 && (
+                <div 
+                  className="account-card add-account-card"
+                  onClick={() => setShowAddNiche(true)}
+                >
+                  <Plus size={32} className="text-muted group-hover:text-primary transition-colors" />
+                  <span className="font-semibold text-muted">Add Another Niche</span>
+                </div>
+              )}
             </div>
+
+            {/* Add Niche Modal */}
+            {showAddNiche && (
+              <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
+                <div className="glass-panel max-w-2xl w-full p-10 border-primary/20 relative shadow-2xl">
+                  <button 
+                    onClick={() => setShowAddNiche(false)} 
+                    className="absolute top-6 right-6 p-2 text-muted hover:text-white hover:bg-white/10 rounded-full transition-all"
+                  >
+                    <X size={24}/>
+                  </button>
+                  
+                  <div className="mb-8">
+                    <h2 className="text-2xl font-bold mb-2 flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center">
+                        <Plus className="text-primary" size={24} />
+                      </div>
+                      Instantiate New Niche
+                    </h2>
+                    <p className="text-muted">Define the parameters for your new content vertical.</p>
+                  </div>
+
+                  <form onSubmit={handleAddAccount} className="space-y-6">
+                    <div className="glass-input-group">
+                      <label className="text-xs uppercase tracking-widest font-bold text-primary/80">Vertical Identifier</label>
+                      <input 
+                        type="text" required 
+                        className="glass-input text-lg" 
+                        placeholder="e.g. motiv-finance, gaming-daily" 
+                        value={newNiche.id}
+                        onChange={e => setNewNiche({...newNiche, id: e.target.value.toLowerCase().replace(/\s+/g, '-')})}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-6">
+                      <div className="glass-input-group">
+                        <label className="text-xs uppercase tracking-widest font-bold text-muted">IG Account Handle</label>
+                        <input 
+                          type="text" required className="glass-input"
+                          placeholder="@username"
+                          value={newNiche.user}
+                          onChange={e => setNewNiche({...newNiche, user: e.target.value})}
+                        />
+                      </div>
+                      <div className="glass-input-group">
+                        <label className="text-xs uppercase tracking-widest font-bold text-muted">IG Security Key</label>
+                        <input 
+                          type="password" required className="glass-input"
+                          placeholder="••••••••"
+                          value={newNiche.pass}
+                          onChange={e => setNewNiche({...newNiche, pass: e.target.value})}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="glass-input-group">
+                      <label className="text-xs uppercase tracking-widest font-bold text-muted">YouTube API Credentials (JSON)</label>
+                      <div className="file-input-wrapper">
+                        <input 
+                          id="file-upload"
+                          type="file" accept=".json" required className="hidden" 
+                          onChange={e => setNewNiche({...newNiche, file: e.target.files[0]})}
+                        />
+                        <label htmlFor="file-upload" className="file-input-label">
+                          <FileText size={20} className="text-primary" />
+                          <span className="flex-1">{newNiche.file ? newNiche.file.name : 'Select client_secret.json...'}</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-4 mt-10">
+                      <button 
+                        type="button" 
+                        onClick={() => setShowAddNiche(false)}
+                        className="flex-1 px-6 py-4 bg-white/5 border border-white/10 rounded-xl font-bold hover:bg-white/10 transition-all"
+                      >
+                        Cancel
+                      </button>
+                      <button type="submit" className="flex-[2] generate-btn py-4 rounded-xl shadow-lg shadow-primary/20">
+                        Initialize Ecosystem
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </main>
 
       {/* Instagram Challenge Modal */}
       {igChallengeNiche && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
-          <div className="glass-panel max-w-md w-full p-8 border-primary/30 relative">
-            <button onClick={() => setIgChallengeNiche(null)} className="absolute top-4 right-4 text-muted hover:text-white"><X size={20}/></button>
-            <h2 className="panel-title mb-2 flex items-center gap-2"><CheckCircle className="text-orange-400" size={24}/> Verify Instagram</h2>
-            <p className="text-muted text-sm mb-6">How do you want to receive the code for <strong>{igChallengeNiche.toUpperCase()}</strong>?</p>
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
+          <div className="glass-panel max-w-md w-full p-10 border-primary/20 relative shadow-2xl">
+            <button 
+              onClick={() => setIgChallengeNiche(null)} 
+              className="absolute top-6 right-6 p-2 text-muted hover:text-white hover:bg-white/10 rounded-full transition-all"
+            >
+              <X size={24}/>
+            </button>
             
-            <div className="flex gap-4 mb-6">
-              <label 
-                className={`flex-1 p-3 rounded-lg border flex items-center justify-center gap-2 cursor-pointer transition-all ${igChoice === '0' ? 'bg-primary/20 border-primary shadow-[0_0_15px_rgba(var(--primary-rgb),0.3)]' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
-              >
-                <input 
-                  type="radio" 
-                  name="igChoice" 
-                  value="0" 
-                  checked={igChoice === '0'} 
-                  onChange={() => setIgChoice('0')}
-                  className="hidden"
-                />
-                📧 Email
-              </label>
-              <label 
-                className={`flex-1 p-3 rounded-lg border flex items-center justify-center gap-2 cursor-pointer transition-all ${igChoice === '1' ? 'bg-primary/20 border-primary shadow-[0_0_15px_rgba(var(--primary-rgb),0.3)]' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
-              >
-                <input 
-                  type="radio" 
-                  name="igChoice" 
-                  value="1" 
-                  checked={igChoice === '1'} 
-                  onChange={() => setIgChoice('1')}
-                  className="hidden"
-                />
-                📱 SMS
-              </label>
+            <div className="mb-8 text-center">
+              <div className="w-16 h-16 rounded-2xl bg-orange-500/10 flex items-center justify-center mx-auto mb-4">
+                <CheckCircle className="text-orange-500" size={32}/>
+              </div>
+              <h2 className="text-2xl font-bold mb-1">Verify Identity</h2>
+              <p className="text-muted">Security checkpoint for <strong>{igChallengeNiche.toUpperCase()}</strong></p>
+            </div>
+
+            <div className="glass-input-group mb-8">
+              <label className="text-xs uppercase tracking-widest font-bold text-muted mb-3 block text-center">Select Verification Channel</label>
+              <div className="flex gap-4">
+                <label 
+                  className={`flex-1 p-4 rounded-xl border flex flex-col items-center gap-2 cursor-pointer transition-all ${igChoice === '0' ? 'bg-primary/10 border-primary shadow-[0_0_20px_rgba(var(--primary-rgb),0.2)]' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
+                >
+                  <input 
+                    type="radio" name="igChoice" value="0" 
+                    checked={igChoice === '0'} onChange={() => setIgChoice('0')}
+                    className="hidden"
+                  />
+                  <span className="text-xl">📧</span>
+                  <span className="font-semibold">Email</span>
+                </label>
+                <label 
+                  className={`flex-1 p-4 rounded-xl border flex flex-col items-center gap-2 cursor-pointer transition-all ${igChoice === '1' ? 'bg-primary/10 border-primary shadow-[0_0_20px_rgba(var(--primary-rgb),0.2)]' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
+                >
+                  <input 
+                    type="radio" name="igChoice" value="1" 
+                    checked={igChoice === '1'} onChange={() => setIgChoice('1')}
+                    className="hidden"
+                  />
+                  <span className="text-xl">📱</span>
+                  <span className="font-semibold">SMS</span>
+                </label>
+              </div>
             </div>
 
             <button 
               onClick={() => handleIgChallengeInit(igChallengeNiche, igChoice)} 
-              className="tbl-btn tbl-btn-upload w-full mb-6 py-3 bg-primary/20 text-primary border-primary/30"
+              className="w-full mb-8 py-3 bg-white/5 border border-white/10 rounded-xl font-semibold hover:bg-white/10 text-primary transition-all"
             >
-              Send Verification Code
+              Request New Code
             </button>
 
-            <div className="form-group">
-              <label className="text-xs uppercase tracking-widest text-muted mb-2 block">6-Digit Code</label>
+            <div className="glass-input-group">
+              <label className="text-xs uppercase tracking-widest font-bold text-muted mb-3 block text-center">Enter 6-Digit Code</label>
               <input 
                  type="text" maxLength={6} placeholder="000000"
-                 className="input-field text-center text-2xl tracking-[0.5em] font-mono"
+                 className="glass-input text-center text-3xl tracking-[0.5em] font-mono py-4"
+                 style={{ letterSpacing: '0.5em', textIndent: '0.25em' }}
                  value={igCode} onChange={e => setIgCode(e.target.value)}
               />
             </div>
 
-            <div className="flex flex-col gap-3 mt-8">
+            <div className="mt-10">
               <button 
                 onClick={handleIgChallengeResolve} 
                 disabled={igResolving || igCode.length < 6}
-                className="generate-btn w-full"
+                className="generate-btn w-full py-4 rounded-xl shadow-xl shadow-primary/20"
               >
-                {igResolving ? <Loader className="spinner" size={18}/> : 'Verify & Save Session'}
+                {igResolving ? <Loader className="spinner" size={20}/> : 'Submit Verification'}
               </button>
             </div>
           </div>
