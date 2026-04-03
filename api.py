@@ -12,7 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from core.downloader import extract_video_id, get_duration, get_heatmap_data, get_video_context
 from core.logic import get_effective_segments
 from run import proses_satu_clip
-from core.history_db import init_db, add_clip, get_history, update_upload_link, delete_clip, cleanup_stale_data
+from core.history_db import init_db, add_clip, get_history, update_upload_link, delete_clip, cleanup_stale_data, get_account_sets
+from core.accounts import AccountManager
+from core.instagrapi_utils import challenge_manager
 
 app = FastAPI()
 
@@ -89,12 +91,14 @@ class ProcessRequest(BaseModel):
     whisper_model: str = "tiny"
     add_education_intro: bool = False
     hook_language: str = "en"
+    management_id: Optional[str] = None
 
 class UploadRequest(BaseModel):
     video_path: str
     title: str
     description: str
     visibility: str = "private"
+    management_id: Optional[str] = None
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Background Worker
@@ -143,7 +147,8 @@ def process_segments_background(task_id: str, req: ProcessRequest):
                         video_id=video_id,
                         clip_filename=filename,
                         title=meta.get("title", f"Clip {idx}"),
-                        caption=meta.get("caption", "#shorts")
+                        caption=meta.get("caption", "#shorts"),
+                        management_id=req.management_id
                     )
                     tasks.set(task_id, {"status": "processing", "message": f"Clip {idx}/{total_clips} done", "clips": generated_clips})
                 else:
@@ -255,7 +260,7 @@ def upload_youtube_endpoint(req: UploadRequest):
     if not str(safe_file).startswith(str(CLIPS_DIR) + os.sep) and safe_file != CLIPS_DIR:
         raise HTTPException(status_code=400, detail="Invalid path")
     tags = [t.strip('#') for t in req.description.split() if t.startswith('#')] or ["shorts"]
-    success, result = upload_to_youtube(str(safe_file), req.title, req.description, tags=tags, privacy_status=req.visibility)
+    success, result = upload_to_youtube(str(safe_file), req.title, req.description, tags=tags, privacy_status=req.visibility, management_id=req.management_id)
     if success:
         # Persistence: Update DB with link
         update_upload_link(safe_file.name, f"https://youtube.com/shorts/{result}", platform='youtube')
@@ -273,7 +278,7 @@ def upload_instagram_endpoint(req: UploadRequest):
         raise HTTPException(status_code=400, detail="Invalid path")
         
     tags = [t.strip('#') for t in req.description.split() if t.startswith('#')]
-    success, result = upload_reel(str(safe_file), f"{req.title}\n\n{req.description}", hashtags=tags)
+    success, result = upload_reel(str(safe_file), f"{req.title}\n\n{req.description}", hashtags=tags, management_id=req.management_id)
     
     if success:
         # Note: instagrapi doesn't provide a direct link like youtube, but we can store the PK (media ID)
@@ -281,7 +286,234 @@ def upload_instagram_endpoint(req: UploadRequest):
         update_upload_link(safe_file.name, f"instagram://media/{result}", platform='instagram')
         return {"status": "success", "media_id": result, "message": "Reel uploaded successfully!"}
         
+    if "Challenge required" in str(result):
+        raise HTTPException(status_code=401, detail="Challenge required")
+        
     raise HTTPException(status_code=500, detail=str(result))
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Account Set Management
+# ─────────────────────────────────────────────────────────────────────────────
+
+from fastapi import Form, File, UploadFile
+import tempfile
+
+@app.get("/api/accounts")
+async def list_accounts():
+    return get_account_sets()
+
+@app.post("/api/accounts/add")
+async def add_account_endpoint(
+    management_id: str = Form(...),
+    ig_username: str = Form(...),
+    ig_password: str = Form(...),
+    client_secret_file: UploadFile = File(None)
+):
+    temp_path = None
+    if client_secret_file:
+        suffix = pathlib.Path(client_secret_file.filename).suffix
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(await client_secret_file.read())
+            temp_path = tmp.name
+            
+    try:
+        AccountManager.add_niche(management_id, ig_username, ig_password, temp_path)
+        return {"status": "success", "message": f"Niche '{management_id}' added."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            os.remove(temp_path)
+
+@app.post("/api/accounts/{management_id}/connect-youtube")
+async def connect_youtube_endpoint(management_id: str):
+    try:
+        # This will trigger browser login flow on the server (local machine)
+        AccountManager.connect_youtube(management_id)
+        return {"status": "success", "message": f"YouTube connected for {management_id}"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/accounts/{management_id}")
+async def delete_account_endpoint(management_id: str):
+    success = AccountManager.delete_niche(management_id)
+    if success:
+        return {"status": "success", "message": f"Niche '{management_id}' deleted."}
+    raise HTTPException(status_code=404, detail="Niche not found")
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Instagram Challenge Resolver
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.post("/api/accounts/{management_id}/challenge/init")
+async def init_instagram_challenge(management_id: str, choice: str = "0"):
+    """
+    Tells Instagrapi to send the verification code.
+    Typically choices are: 0: Email, 1: SMS.
+    We'll try to auto-select the first one for simplicity as requested, 
+    but we'll return what was chosen.
+    """
+    cl = challenge_manager.get_client(management_id)
+    if not cl:
+        # If no client in memory, try to login to trigger it
+        try:
+            from core.instagram_uploader import get_client
+            get_client(management_id)
+            return {"status": "success", "message": "Already logged in!"}
+        except Exception as e:
+            if "Challenge required" not in str(e):
+                 raise HTTPException(status_code=500, detail=str(e))
+            cl = challenge_manager.get_client(management_id)
+            
+    if not cl:
+        raise HTTPException(status_code=400, detail="No active challenge for this niche. Try 'Fix IG' for a fresh attempt.")
+
+    def find_any_url(obj):
+        if isinstance(obj, str) and ("instagram.com/challenge" in obj or obj.startswith("http")):
+            return obj
+        if isinstance(obj, dict):
+            for v in obj.values():
+                res = find_any_url(v)
+                if res: return res
+        if isinstance(obj, list):
+            for v in obj:
+                res = find_any_url(v)
+                if res: return res
+        return None
+
+    print(f"DEBUG: Instagram challenge init for {management_id}. Current state: {json.dumps(cl.last_json, indent=2)}")
+
+    try:
+        step_name = cl.last_json.get("step_name") or cl.last_json.get("step")
+        
+        # 1. Start Challenge Flow if at the beginning
+        if cl.last_json.get("message") == "challenge_required" or cl.last_json.get("error_type") == "checkpoint_challenge_required" or cl.last_json.get("step_name") == "challenge_required":
+             print("Transitioning from initial checkpoint to selection step...")
+             res = cl.challenge_resolve(cl.last_json)
+             if isinstance(res, dict):
+                 cl.last_json = res
+             # After resolving the initial dict, cl.last_json should be updated to the selection step
+             step_name = cl.last_json.get("step_name") or cl.last_json.get("step")
+             print(f"New step name after transition: {step_name}")
+             print(f"DEBUG: New JSON after transition: {json.dumps(cl.last_json, indent=2)}")
+        
+        step_data = cl.last_json.get("step_data", {})
+        choices = step_data.get("choices", [])
+        
+        # 2. Check if we're already at the verification step
+        if step_name in ["verify_code", "submit_code", "verify_email", "verify_sms"]:
+             return {"status": "challenge_pending", "message": "Already at verification step! Check your SMS/Email for the code."}
+        
+        # 3. Handle selection step
+        if not choices:
+             choices = cl.last_json.get("choices", [])
+        
+        # Fallback: if we are at the selection step but choices are missing from the parsed JSON, 
+        # try calling challenge_resolve(True) which often proceeds with the default/only choice.
+        if not choices and (step_name == "select_verify_method" or cl.last_json.get("message") == "select_verify_method"):
+             print("Step is select_verify_method but no choices found. Trying auto-selection...")
+             res = cl.challenge_resolve(True)
+             if isinstance(res, dict):
+                 cl.last_json = res
+             step_name = cl.last_json.get("step_name") or cl.last_json.get("step")
+             step_data = cl.last_json.get("step_data", {})
+             choices = step_data.get("choices", []) or cl.last_json.get("choices", [])
+             print(f"DEBUG: State after auto-selection attempt: {step_name}, {len(choices)} choices")
+
+        if not choices:
+            print(f"DEBUG: No choices found in cl.last_json: {json.dumps(cl.last_json, indent=2)}")
+            # Sometimes choices are in step_data but step_name is different
+            if not step_name and "step_data" in cl.last_json:
+                 step_data = cl.last_json["step_data"]
+                 choices = step_data.get("choices", [])
+                 if not choices and "choice" in step_data:
+                      choices = [{"label": "Single Choice", "value": step_data["choice"]}]
+                 if choices:
+                     print("Found choices in step_data despite missing step_name.")
+
+        if not choices:
+            # 1. Look for any URL recursively
+            url = find_any_url(cl.last_json)
+            if url:
+                 raise HTTPException(status_code=400, detail=f"Account '{management_id}' is stuck in a Webview challenge. Follow this link in your browser: {url}")
+            
+            # 2. Look for common 'stuck' messages
+            msg = cl.last_json.get("message", "")
+            if "checkpoint_challenge_required" in str(cl.last_json):
+                 raise HTTPException(status_code=400, detail=f"Account '{management_id}' has a 'Static Checkpoint'. Instagram has flagged this account. Action: Log in to this account on a physical phone using the same IP/Wifi, clear the security prompt there, then try again.")
+
+            raise HTTPException(status_code=400, detail=f"No choices available for '{management_id}' (Step: {step_name}). This usually means the account is flagged. Tip: Try logging in on a phone to clear the block.")
+
+        choice_idx = int(choice)
+        if choice_idx >= len(choices):
+            # Fallback to first choice if invalid
+            choice_idx = 0
+            
+        selected_choice = choices[choice_idx]
+        print(f"DEBUG: Selected choice object: {selected_choice}")
+        
+        # This triggers the "Send Code" action
+        cl.challenge_resolve(selected_choice)
+        
+        mode = "SMS" if choice == "1" else "Email"
+        return {"status": "challenge_pending", "message": f"Verification code sent to your {mode}!"}
+    except HTTPException:
+        # Don't wrap FastAPI's own HTTPExceptions
+        raise
+    except Exception as e:
+        print(f"Failed to trigger Instagram challenge: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Failed to send code: {str(e)}")
+
+@app.post("/api/accounts/{management_id}/challenge/resolve")
+async def resolve_instagram_challenge(management_id: str, code: str = Form(...)):
+    """
+    Submits the 6-digit code.
+    """
+    cl = challenge_manager.get_client(management_id)
+    if not cl:
+        raise HTTPException(status_code=400, detail="No active challenge for this niche. Try 'Fix Challenge' again.")
+
+    try:
+        # Finalize challenge using the provided code
+        print(f"Resolving Instagram challenge with code for {management_id}...")
+        
+        # In instagrapi 2.x, challenge_resolve handles both choice (int) and code (str)
+        result = cl.challenge_resolve(code)
+        
+        if not result:
+            # Some versions return the response object, check for health
+            print(f"Challenge resolution result for {management_id}: {result}")
+        
+        # Success! Save session
+        if management_id == "default":
+            session_file = "instagram_session.json"
+        else:
+            session_file = os.path.join("tokens", f"{management_id}_instagram_session.json")
+            os.makedirs(os.path.dirname(session_file), exist_ok=True)
+        cl.dump_settings(session_file)
+        
+        # Cleanup
+        challenge_manager.remove_client(management_id)
+        return {"status": "success", "message": "Instagram account verified and session saved! You can now upload."}
+    except Exception as e:
+        print(f"Failed to resolve Instagram challenge: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/accounts/{management_id}/challenge/reset")
+async def reset_instagram_session(management_id: str):
+    """
+    Clears the cached session file to force a fresh login attempt.
+    """
+    if management_id == "default":
+        if os.path.exists("instagram_session.json"):
+            os.remove("instagram_session.json")
+    else:
+        AccountManager.clear_instagram_session(management_id)
+    # Also clear from memory
+    challenge_manager.remove_client(management_id)
+    return {"status": "success", "message": "Instagram session cleared. Try 'Fix IG' for a fresh attempt."}
 
 # Serve clips
 clips_dir = pathlib.Path(__file__).parent.resolve() / "clips"

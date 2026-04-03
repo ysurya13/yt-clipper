@@ -10,33 +10,48 @@ SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 CLIENT_SECRETS_FILE = "client_secret.json"
 TOKEN_FILE = "token.json"
 
-def get_authenticated_service():
+def get_authenticated_service(management_id=None):
     creds = None
-    if os.path.exists(TOKEN_FILE):
+    token_file = TOKEN_FILE
+    
+    if management_id:
+        from .history_db import get_account_set
+        account = get_account_set(management_id)
+        if account and account['yt_token_path']:
+            token_file = os.path.join("tokens", account['yt_token_path'])
+        else:
+            raise Exception(f"YouTube account not connected for niche: {management_id}")
+
+    if os.path.exists(token_file):
         try:
-            creds = Credentials.from_authorized_user_file(TOKEN_FILE, SCOPES)
+            creds = Credentials.from_authorized_user_file(token_file, SCOPES)
         except Exception as e:
-            print(f"Error loading token.json: {e}")
+            print(f"Error loading {token_file}: {e}")
             
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
         else:
-            if not os.path.exists(CLIENT_SECRETS_FILE):
+            if not os.path.exists(CLIENT_SECRETS_FILE) and not management_id:
                 raise Exception(f"Missing {CLIENT_SECRETS_FILE}. Please download it from Google Cloud Console and place it in the root directory.")
             
-            # Using run_local_server which pops up browser to authenticate the user
+            # If we're here and have a management_id but no valid token, 
+            # we should have already triggered OAuth via the Accounts management tab.
+            if management_id:
+                raise Exception(f"Token expired or invalid for {management_id}. Please re-connect in Accounts tab.")
+
             flow = google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file(
                 CLIENT_SECRETS_FILE, SCOPES)
             creds = flow.run_local_server(port=0)
         
-        # Save credentials for next run
-        with open(TOKEN_FILE, 'w') as token:
-            token.write(creds.to_json())
+        # Save credentials for next run (only for default token)
+        if not management_id:
+            with open(TOKEN_FILE, 'w') as token:
+                token.write(creds.to_json())
 
     return googleapiclient.discovery.build("youtube", "v3", credentials=creds)
 
-def upload_to_youtube(video_path, title, description, tags=None, category_id="22", privacy_status="private"):
+def upload_to_youtube(video_path, title, description, tags=None, category_id="22", privacy_status="private", management_id=None):
     """
     Uploads a video to YouTube. Returns (True, video_id) on success or (False, error_message) on failure.
     """
@@ -44,7 +59,7 @@ def upload_to_youtube(video_path, title, description, tags=None, category_id="22
         tags = ["shorts", "viral"]
         
     try:
-        youtube = get_authenticated_service()
+        youtube = get_authenticated_service(management_id=management_id)
     except Exception as e:
         print(f"Authentication failed: {e}")
         return False, str(e)

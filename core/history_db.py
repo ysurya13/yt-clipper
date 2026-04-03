@@ -12,6 +12,8 @@ def init_db():
     db_path = get_db_path()
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
+    
+    # Clips history table
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS clips_history (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -21,6 +23,19 @@ def init_db():
             caption TEXT,
             upload_link TEXT,
             upload_link_ig TEXT,
+            management_id TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    
+    # Account sets table
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS account_sets (
+            management_id TEXT PRIMARY KEY,
+            yt_client_secret_path TEXT,
+            yt_token_path TEXT,
+            ig_username_var TEXT,
+            ig_password_var TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     ''')
@@ -29,29 +44,33 @@ def init_db():
     cursor.execute("PRAGMA table_info(clips_history)")
     columns = [column[1] for column in cursor.fetchall()]
     if 'upload_link_ig' not in columns:
-        print("  [DB] Migrating: Adding upload_link_ig column...")
+        print("  [DB] Migrating: Adding upload_link_ig column to clips_history...")
         cursor.execute("ALTER TABLE clips_history ADD COLUMN upload_link_ig TEXT")
-        
+    
+    if 'management_id' not in columns:
+        print("  [DB] Migrating: Adding management_id column to clips_history...")
+        cursor.execute("ALTER TABLE clips_history ADD COLUMN management_id TEXT")
+
     conn.commit()
     conn.close()
 
-def add_clip(video_id, clip_filename, title, caption, upload_link=None, upload_link_ig=None):
+def add_clip(video_id, clip_filename, title, caption, upload_link=None, upload_link_ig=None, management_id=None):
     db_path = get_db_path()
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
     try:
         cursor.execute('''
-            INSERT INTO clips_history (video_id, clip_filename, title, caption, upload_link, upload_link_ig)
-            VALUES (?, ?, ?, ?, ?, ?)
-        ''', (video_id, clip_filename, title, caption, upload_link, upload_link_ig))
+            INSERT INTO clips_history (video_id, clip_filename, title, caption, upload_link, upload_link_ig, management_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (video_id, clip_filename, title, caption, upload_link, upload_link_ig, management_id))
         conn.commit()
         return cursor.lastrowid
     except sqlite3.IntegrityError:
         # Already exists, update maybe?
         cursor.execute('''
-            UPDATE clips_history SET title = ?, caption = ?, upload_link = ?, upload_link_ig = ?
+            UPDATE clips_history SET title = ?, caption = ?, upload_link = ?, upload_link_ig = ?, management_id = ?
             WHERE clip_filename = ?
-        ''', (title, caption, upload_link, upload_link_ig, clip_filename))
+        ''', (title, caption, upload_link, upload_link_ig, management_id, clip_filename))
         conn.commit()
     finally:
         conn.close()
@@ -109,3 +128,42 @@ def cleanup_stale_data(days=7):
     conn.commit()
     conn.close()
     return deleted_filenames
+
+def add_account_set(management_id, yt_client_secret_path, yt_token_path, ig_username_var, ig_password_var):
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute('''
+        INSERT OR REPLACE INTO account_sets (management_id, yt_client_secret_path, yt_token_path, ig_username_var, ig_password_var)
+        VALUES (?, ?, ?, ?, ?)
+    ''', (management_id, yt_client_secret_path, yt_token_path, ig_username_var, ig_password_var))
+    conn.commit()
+    conn.close()
+
+def get_account_sets():
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute('SELECT * FROM account_sets ORDER BY created_at DESC')
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+def get_account_set(management_id):
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute('SELECT * FROM account_sets WHERE management_id = ?', (management_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+def delete_account_set(management_id):
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute('DELETE FROM account_sets WHERE management_id = ?', (management_id,))
+    conn.commit()
+    conn.close()

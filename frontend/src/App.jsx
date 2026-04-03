@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X } from 'lucide-react'
+import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw } from 'lucide-react'
 import './index.css'
 
 function App() {
@@ -12,7 +12,7 @@ function App() {
   const [whisperModel, setWhisperModel] = useState('tiny')
 
   const [phase, setPhase] = useState('input')
-  const [view, setView] = useState('studio') // 'studio' or 'history'
+  const [view, setView] = useState('studio') // 'studio', 'history', 'accounts'
   const [history, setHistory] = useState([])
   const [loadingHistory, setLoadingHistory] = useState(false)
   const [message, setMessage] = useState('')
@@ -26,6 +26,18 @@ function App() {
   const [instagramStatus, setInstagramStatus] = useState({})
   const [uploadVisibility, setUploadVisibility] = useState({})
   const [downloading, setDownloading] = useState({})
+  
+  // Account Sets State
+  const [accountSets, setAccountSets] = useState([])
+  const [selectedNiche, setSelectedNiche] = useState('')
+  const [newNiche, setNewNiche] = useState({ id: '', user: '', pass: '', file: null })
+  const [accountLoading, setAccountLoading] = useState(false)
+  
+  // Instagram Challenge State
+  const [igChallengeNiche, setIgChallengeNiche] = useState(null)
+  const [igCode, setIgCode] = useState('')
+  const [igChoice, setIgChoice] = useState('0') // '0': Email, '1': SMS
+  const [igResolving, setIgResolving] = useState(false)
   
   // Video Preview State
   const [previewVideoUrl, setPreviewVideoUrl] = useState(null)
@@ -47,7 +59,8 @@ function App() {
           video_path: vidUrl,
           title: title || 'Awesome Viral Short',
           description: caption || '#shorts #viral',
-          visibility: uploadVisibility[vidUrl] || 'private'
+          visibility: uploadVisibility[vidUrl] || 'private',
+          management_id: selectedNiche || null
         })
       })
       const data = await response.json()
@@ -79,6 +92,7 @@ function App() {
           video_path: vidUrl,
           title: title || 'Viral Reel',
           description: caption || '#reels #viral',
+          management_id: selectedNiche || null
         })
       })
       const data = await response.json()
@@ -91,6 +105,12 @@ function App() {
           : h
         ))
       } else {
+        if (response.status === 401 || data.detail === 'Challenge required') {
+          alert('Instagram verification required! Please check the prompt to continue.')
+          setIgChallengeNiche(selectedNiche || 'default')
+          setInstagramStatus(prev => ({ ...prev, [vidUrl]: 'failed' }))
+          return
+        }
         alert('Instagram upload failed: ' + data.detail)
         setInstagramStatus(prev => ({ ...prev, [vidUrl]: 'failed' }))
       }
@@ -193,9 +213,143 @@ function App() {
     }
   }
 
+  const fetchAccounts = async () => {
+    setAccountLoading(true)
+    try {
+      const res = await fetch('http://localhost:8000/api/accounts')
+      if (res.ok) {
+        const data = await res.json()
+        setAccountSets(data)
+        if (data.length > 0 && !selectedNiche) {
+          setSelectedNiche(data[0].management_id)
+        }
+      }
+    } catch (err) {
+      console.error("Failed to fetch accounts:", err)
+    } finally {
+      setAccountLoading(false)
+    }
+  }
+
+  const handleAddAccount = async (e) => {
+    e.preventDefault()
+    const formData = new FormData()
+    formData.append('management_id', newNiche.id)
+    formData.append('ig_username', newNiche.user)
+    formData.append('ig_password', newNiche.pass)
+    if (newNiche.file) {
+      formData.append('client_secret_file', newNiche.file)
+    }
+
+    try {
+      const res = await fetch('http://localhost:8000/api/accounts/add', {
+        method: 'POST',
+        body: formData
+      })
+      if (res.ok) {
+        setNewNiche({ id: '', user: '', pass: '', file: null })
+        fetchAccounts()
+        alert('Niche added successfully!')
+      } else {
+        const data = await res.json()
+        alert('Failed: ' + data.detail)
+      }
+    } catch (err) {
+      alert('Error: ' + err)
+    }
+  }
+
+  const handleConnectYoutube = async (id) => {
+    try {
+      const res = await fetch(`http://localhost:8000/api/accounts/${id}/connect-youtube`, { method: 'POST' })
+      if (res.ok) {
+        alert(`YouTube authentication triggered for ${id}. Please check your browser.`)
+        fetchAccounts()
+      } else {
+        const data = await res.json()
+        alert('Failed: ' + data.detail)
+      }
+    } catch (err) {
+      alert('Error: ' + err)
+    }
+  }
+
+  const handleIgChallengeInit = async (id, choice = '0') => {
+    setIgChallengeNiche(id)
+    try {
+      const res = await fetch(`http://localhost:8000/api/accounts/${id}/challenge/init?choice=${choice}`, { method: 'POST' })
+      const data = await res.json()
+      if (res.ok) {
+        alert(data.message)
+      } else {
+        alert('Error: ' + data.detail)
+      }
+    } catch (err) {
+      alert('Error: ' + err)
+    }
+  }
+
+  const handleIgChallengeResolve = async () => {
+    if (igCode.length < 6) return alert("Please enter a valid 6-digit code.")
+    setIgResolving(true)
+    try {
+      const formData = new FormData()
+      formData.append('code', igCode)
+      const res = await fetch(`http://localhost:8000/api/accounts/${igChallengeNiche}/challenge/resolve`, {
+        method: 'POST',
+        body: formData
+      })
+      const data = await res.json()
+      if (res.ok) {
+        alert(data.message)
+        setIgChallengeNiche(null)
+        setIgCode('')
+        fetchAccounts()
+      } else {
+        alert('Error: ' + data.detail)
+      }
+    } catch (err) {
+      alert('Error: ' + err)
+    } finally {
+      setIgResolving(false)
+    }
+  }
+
+  const handleIgReset = async (id) => {
+    if (!confirm("This will clear your saved session and force a fresh login. Continue?")) return
+    try {
+       const res = await fetch(`http://localhost:8000/api/accounts/${id}/challenge/reset`, { method: 'POST' })
+       if (res.ok) {
+         const data = await res.json()
+         alert(data.message)
+         fetchAccounts()
+       }
+    } catch (err) {
+       alert("Reset failed: " + err)
+    }
+  }
+
+  const handleDeleteAccount = async (id) => {
+    if (!confirm(`Are you sure you want to delete the niche "${id}"? This will erase all connected tokens and .env entries.`)) return
+    try {
+      const res = await fetch(`http://localhost:8000/api/accounts/${id}`, { method: 'DELETE' })
+      if (res.ok) {
+        fetchAccounts()
+      }
+    } catch (err) {
+      alert('Delete failed: ' + err)
+    }
+  }
+
+  useEffect(() => {
+    fetchAccounts()
+  }, [])
+
   useEffect(() => {
     if (view === 'history') {
       fetchHistory()
+    } else if (view === 'accounts') {
+      fetchAccounts()
     }
   }, [view])
 
@@ -239,7 +393,8 @@ function App() {
           subtitle_language: subtitleLanguage,
           whisper_model: whisperModel,
           add_education_intro: addEducationIntro,
-          hook_language: hookLanguage
+          hook_language: hookLanguage,
+          management_id: selectedNiche || null
         })
       })
       const data = await res.json()
@@ -310,6 +465,9 @@ function App() {
           <button className={`nav-link ${view === 'history' ? 'active' : ''}`} onClick={() => { setView('history'); closePreview(); }}>
             <History size={18} /> History
           </button>
+          <button className={`nav-link ${view === 'accounts' ? 'active' : ''}`} onClick={() => { setView('accounts'); closePreview(); }}>
+            <Settings size={18} /> Accounts
+          </button>
         </nav>
       </header>
 
@@ -325,6 +483,24 @@ function App() {
             <h2 className="panel-title"><Settings size={20} /> Target Engine</h2>
 
             <form onSubmit={handleAnalyze} className="clip-form">
+              <div className="form-group">
+                <label>Target Niche (Account Set)</label>
+                <select 
+                  className="input-field" 
+                  value={selectedNiche} 
+                  onChange={(e) => setSelectedNiche(e.target.value)}
+                  disabled={accountSets.length === 0}
+                >
+                  <option value="">Default (Single Account Mode)</option>
+                  {accountSets.map(acc => (
+                    <option key={acc.management_id} value={acc.management_id}>
+                      📁 {acc.management_id.charAt(0).toUpperCase() + acc.management_id.slice(1)}
+                    </option>
+                  ))}
+                </select>
+                {accountSets.length === 0 && <p className="text-xs text-muted mt-1">Visit Accounts tab to manage multiple niches.</p>}
+              </div>
+
               <div className="form-group">
                 <label>YouTube Link</label>
                 <input
@@ -616,7 +792,7 @@ function App() {
           </div>
         </div>
           </>
-        ) : (
+        ) : view === 'history' ? (
           <div className="history-view glass-panel w-full mt-4">
             <div className="flex justify-between items-center mb-6">
               <div>
@@ -644,6 +820,7 @@ function App() {
                     <tr>
                       <th>Preview</th>
                       <th>Details</th>
+                      <th>Niche</th>
                       <th>Timestamp</th>
                       <th className="text-center">Status & Actions</th>
                     </tr>
@@ -686,6 +863,15 @@ function App() {
                             <div className="mt-2 flex items-center gap-2">
                                <span className="source-tag">YT: {item.video_id}</span>
                             </div>
+                          </td>
+                          <td className="clip-td-niche text-xs font-bold text-primary">
+                            {item.management_id ? (
+                              <span className="source-tag bg-primary/20 border-primary/30">
+                                📁 {item.management_id.toUpperCase()}
+                              </span>
+                            ) : (
+                              <span className="text-muted italic opacity-50">Default</span>
+                            )}
                           </td>
                           <td className="clip-td-time">
                             <div className="flex flex-col">
@@ -770,8 +956,162 @@ function App() {
               </div>
             )}
           </div>
+        ) : (
+          <div className="accounts-view glass-panel w-full mt-4">
+            <div className="flex justify-between items-center mb-6">
+              <div>
+                <h2 className="panel-title mb-0"><Settings size={20} /> Management IDs (Niches)</h2>
+                <p className="text-muted text-sm">Configure multi-platform account sets for different content niches.</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+              {/* Add New Niche */}
+              <div className="p-6 bg-white/5 rounded-xl border border-white/10">
+                <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><CheckCircle size={18} className="text-primary"/> Add New Account Set</h3>
+                <form onSubmit={handleAddAccount} className="space-y-4">
+                  <div>
+                    <label className="block text-xs uppercase tracking-wider text-muted mb-1">Niche Name (e.g. news, gaming)</label>
+                    <input 
+                      type="text" required className="input-field" 
+                      placeholder="niche-id" 
+                      value={newNiche.id}
+                      onChange={e => setNewNiche({...newNiche, id: e.target.value.toLowerCase().replace(/\s+/g, '-')})}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs uppercase tracking-wider text-muted mb-1">IG Username</label>
+                      <input 
+                        type="text" required className="input-field"
+                        value={newNiche.user}
+                        onChange={e => setNewNiche({...newNiche, user: e.target.value})}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs uppercase tracking-wider text-muted mb-1">IG Password</label>
+                      <input 
+                        type="password" required className="input-field"
+                        value={newNiche.pass}
+                        onChange={e => setNewNiche({...newNiche, pass: e.target.value})}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs uppercase tracking-wider text-muted mb-1">YouTube client_secret.json</label>
+                    <input 
+                      type="file" accept=".json" required className="input-field py-2" 
+                      onChange={e => setNewNiche({...newNiche, file: e.target.files[0]})}
+                    />
+                  </div>
+                  <button type="submit" className="generate-btn w-full mt-4">Create Niche Set</button>
+                </form>
+              </div>
+
+              {/* Existing Niches */}
+              <div className="space-y-4">
+                <h3 className="text-lg font-bold mb-4">Existing Accounts</h3>
+                {accountLoading ? (
+                   <div className="flex justify-center p-12"><Loader className="spinner" /></div>
+                ) : accountSets.length === 0 ? (
+                   <p className="text-muted italic">No account sets configured yet.</p>
+                ) : (
+                  accountSets.map(acc => (
+                    <div key={acc.management_id} className="p-4 bg-white/5 rounded-lg border border-white/10 flex justify-between items-center group">
+                      <div>
+                        <div className="font-bold text-lg mb-1 flex items-center gap-2">
+                           <div className="w-2 h-2 rounded-full bg-primary" />
+                           {acc.management_id.toUpperCase()}
+                        </div>
+                        <div className="flex gap-3 text-xs">
+                          <span className={acc.yt_token_path ? 'text-success' : 'text-amber-400'}>
+                            {acc.yt_token_path ? '✅ YouTube Connected' : '⏳ YouTube Pending'}
+                          </span>
+                          <span className="text-success">✅ Instagram Ready</span>
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                         {!acc.yt_token_path && (
+                           <button onClick={() => handleConnectYoutube(acc.management_id)} className="tbl-btn tbl-btn-upload">Connect YT</button>
+                         )}
+                         <button onClick={() => handleIgChallengeInit(acc.management_id)} className="tbl-btn tbl-btn-upload bg-orange-500/20 text-orange-400 hover:bg-orange-500/30">Fix IG</button>
+                         <button onClick={() => handleIgReset(acc.management_id)} className="tbl-btn bg-white/10 text-white hover:bg-white/20 px-2" title="Reset Session"><RefreshCw size={14}/></button>
+                         <button onClick={() => handleDeleteAccount(acc.management_id)} className="tbl-btn tbl-btn-delete px-3"><Trash2 size={16}/></button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
         )}
       </main>
+
+      {/* Instagram Challenge Modal */}
+      {igChallengeNiche && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+          <div className="glass-panel max-w-md w-full p-8 border-primary/30 relative">
+            <button onClick={() => setIgChallengeNiche(null)} className="absolute top-4 right-4 text-muted hover:text-white"><X size={20}/></button>
+            <h2 className="panel-title mb-2 flex items-center gap-2"><CheckCircle className="text-orange-400" size={24}/> Verify Instagram</h2>
+            <p className="text-muted text-sm mb-6">How do you want to receive the code for <strong>{igChallengeNiche.toUpperCase()}</strong>?</p>
+            
+            <div className="flex gap-4 mb-6">
+              <label 
+                className={`flex-1 p-3 rounded-lg border flex items-center justify-center gap-2 cursor-pointer transition-all ${igChoice === '0' ? 'bg-primary/20 border-primary shadow-[0_0_15px_rgba(var(--primary-rgb),0.3)]' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
+              >
+                <input 
+                  type="radio" 
+                  name="igChoice" 
+                  value="0" 
+                  checked={igChoice === '0'} 
+                  onChange={() => setIgChoice('0')}
+                  className="hidden"
+                />
+                📧 Email
+              </label>
+              <label 
+                className={`flex-1 p-3 rounded-lg border flex items-center justify-center gap-2 cursor-pointer transition-all ${igChoice === '1' ? 'bg-primary/20 border-primary shadow-[0_0_15px_rgba(var(--primary-rgb),0.3)]' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
+              >
+                <input 
+                  type="radio" 
+                  name="igChoice" 
+                  value="1" 
+                  checked={igChoice === '1'} 
+                  onChange={() => setIgChoice('1')}
+                  className="hidden"
+                />
+                📱 SMS
+              </label>
+            </div>
+
+            <button 
+              onClick={() => handleIgChallengeInit(igChallengeNiche, igChoice)} 
+              className="tbl-btn tbl-btn-upload w-full mb-6 py-3 bg-primary/20 text-primary border-primary/30"
+            >
+              Send Verification Code
+            </button>
+
+            <div className="form-group">
+              <label className="text-xs uppercase tracking-widest text-muted mb-2 block">6-Digit Code</label>
+              <input 
+                 type="text" maxLength={6} placeholder="000000"
+                 className="input-field text-center text-2xl tracking-[0.5em] font-mono"
+                 value={igCode} onChange={e => setIgCode(e.target.value)}
+              />
+            </div>
+
+            <div className="flex flex-col gap-3 mt-8">
+              <button 
+                onClick={handleIgChallengeResolve} 
+                disabled={igResolving || igCode.length < 6}
+                className="generate-btn w-full"
+              >
+                {igResolving ? <Loader className="spinner" size={18}/> : 'Verify & Save Session'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Video Preview Modal */}
       {previewVideoUrl && (

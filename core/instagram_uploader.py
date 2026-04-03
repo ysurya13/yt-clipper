@@ -3,48 +3,78 @@ import time
 import random
 import pathlib
 from instagrapi import Client
+from instagrapi.exceptions import ChallengeRequired
 from dotenv import load_dotenv
+from .instagrapi_utils import challenge_manager
 
 load_dotenv()
 
 SESSION_FILE = "instagram_session.json"
 
-def get_client():
+def get_client(management_id=None):
     """
     Initializes the instagrapi client with session caching to minimize login attempts.
+    Handles rate-limits and retains device UUIDs across failed sessions.
     """
     username = os.getenv("INSTAGRAM_USERNAME")
     password = os.getenv("INSTAGRAM_PASSWORD")
+    session_file = SESSION_FILE
+    
+    if management_id and management_id != "default":
+        from .history_db import get_account_set
+        account = get_account_set(management_id)
+        if account:
+            username = os.getenv(account['ig_username_var'])
+            password = os.getenv(account['ig_password_var'])
+            session_file = os.path.join("tokens", f"{management_id}_instagram_session.json")
+        else:
+            raise Exception(f"Account set not found for niche: {management_id}")
     
     if not username or not password:
-        raise Exception("INSTAGRAM_USERNAME or INSTAGRAM_PASSWORD not found in .env")
+        raise Exception(f"Instagram credentials not found for {management_id or 'default'}")
         
     cl = Client()
+    # Add delay range to mimic human interaction and avoid rate limits during API calls
+    cl.delay_range = [1, 3]
+
+    session_path = pathlib.Path(session_file)
+    session = None
     
-    # Try to load session
-    session_path = pathlib.Path(SESSION_FILE)
     if session_path.exists():
         try:
-            print(f"Loading Instagram session from {SESSION_FILE}...")
-            cl.load_settings(session_path)
-            cl.login(username, password) # Verifies the session; instagrapi handles reusing the session if valid
-            print("Successfully reused Instagram session.")
+            print(f"Loading Instagram session from {session_file}...")
+            session = cl.load_settings(session_path)
+            cl.login(username, password)
+            
+            # Verify session is still valid
+            cl.get_timeline_feed()
+            print(f"Successfully reused session for {username}.")
             return cl
         except Exception as e:
-            print(f"Failed to load session: {e}. Re-authenticating...")
-            
+            print(f"Session invalid or expired for {username}: {e}. Re-authenticating...")
+            # If session is invalid, keep UUIDs to avoid triggering anti-bot flags
+            if session:
+                cl.set_settings({})
+                cl.set_uuids(session.get("uuids"))
+
     # If no session or failed, login normally
     try:
         print(f"Logging in to Instagram as {username}...")
         cl.login(username, password)
+        if session_path.parent and str(session_path.parent) != ".":
+            os.makedirs(session_path.parent, exist_ok=True)
         cl.dump_settings(session_path)
-        print("Login successful. Session saved.")
+        print(f"Login successful for {username}. Session saved.")
         return cl
+    except ChallengeRequired as e:
+        print(f"⚠️ Instagram challenge required for {username}. Registering with ChallengeManager.")
+        challenge_manager.set_client(management_id or "default", cl)
+        raise Exception("Challenge required")
     except Exception as e:
-        print(f"Instagram login failed: {e}")
+        print(f"Instagram login failed for {username}: {e}")
         raise e
 
-def upload_reel(video_path, caption, hashtags=None):
+def upload_reel(video_path, caption, hashtags=None, management_id=None):
     """
     Uploads a video as a Reel to Instagram.
     Returns (True, media_pk) on success or (False, error_message) on failure.
@@ -53,7 +83,7 @@ def upload_reel(video_path, caption, hashtags=None):
         caption = f"{caption}\n\n{' '.join(['#' + h.strip('#') for h in hashtags])}"
         
     try:
-        cl = get_client()
+        cl = get_client(management_id=management_id)
         
         # Add a random delay before upload to mimic human behavior (5-15 seconds)
         delay = random.uniform(5, 15)

@@ -1,0 +1,70 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,60,&H0000FFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,1,2,50,50,350,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.28,0:00:02.20,Default,,0,0,0,,{\kf22}KALAU {\kf18}LU {\kf22}SENANG
+Dialogue: 0,0:00:02.28,0:00:06.02,Default,,0,0,0,,{\kf39}LIBURAN? {\kf12}YA {\kf14}TAPI
+Dialogue: 0,0:00:06.04,0:00:06.78,Default,,0,0,0,,{\kf14}KALAU {\kf32}LIBURAN {\kf21}TERLALU
+Dialogue: 0,0:00:06.84,0:00:07.36,Default,,0,0,0,,{\kf19}LAMA {\kf12}JUGA {\kf12}NGGAK
+Dialogue: 0,0:00:07.44,0:00:08.96,Default,,0,0,0,,{\kf15}ENAK {\kf29}JUGA. {\kf24}TAPI
+Dialogue: 0,0:00:09.00,0:00:10.34,Default,,0,0,0,,{\kf17}SAYA {\kf14}KALAU {\kf92}DIPRESS
+Dialogue: 0,0:00:10.94,0:00:12.46,Default,,0,0,0,,{\kf27}KAYAK {\kf29}TERLALU {\kf34}DIPRESS
+Dialogue: 0,0:00:12.50,0:00:13.38,Default,,0,0,0,,{\kf21}JUGA {\kf16}NGGAK {\kf18}SUKA
+Dialogue: 0,0:00:13.46,0:00:15.00,Default,,0,0,0,,{\kf35}JUGA. {\kf16}TENGAH {\kf18}TENGAH
+Dialogue: 0,0:00:15.06,0:00:17.64,Default,,0,0,0,,{\kf20}DEH. {\kf10}GUA {\kf41}THRIVING
+Dialogue: 0,0:00:17.70,0:00:18.34,Default,,0,0,0,,{\kf24}BANGET {\kf17}KALAU {\kf10}ADA
+Dialogue: 0,0:00:18.40,0:00:19.94,Default,,0,0,0,,{\kf44}PRESSURE. {\kf10}GUA {\kf62}SANGAT-SANGAT
+Dialogue: 0,0:00:20.16,0:00:23.04,Default,,0,0,0,,{\kf44}MENIKMATI. {\kf21}KARENA {\kf17}JADI
+Dialogue: 0,0:00:23.14,0:00:25.64,Default,,0,0,0,,{\kf12}GUA {\kf76}MERASA {\kf13}GUA
+Dialogue: 0,0:00:25.74,0:00:26.74,Default,,0,0,0,,{\kf23}PUNYA {\kf45}FUNGSI {\kf8}NIH
+Dialogue: 0,0:00:26.80,0:00:27.82,Default,,0,0,0,,{\kf16}UNTUK {\kf43}BERPIKIR {\kf27}GITU
+Dialogue: 0,0:00:28.04,0:00:29.10,Default,,0,0,0,,{\kf17}KAYAK {\kf42}KEPAKE {\kf12}NIH
+Dialogue: 0,0:00:29.54,0:00:30.92,Default,,0,0,0,,{\kf9}INI {\kf27}GUA {\kf30}KEPALA
+Dialogue: 0,0:00:30.98,0:00:31.96,Default,,0,0,0,,{\kf10}GUA {\kf44}GITU. {\kf9}NGGAK
+Dialogue: 0,0:00:31.98,0:00:32.64,Default,,0,0,0,,{\kf16}TAHU {\kf21}KENAPA {\kf16}YA?
+Dialogue: 0,0:00:33.00,0:00:34.46,Default,,0,0,0,,{\kf11}ANEH {\kf38}BANGET. {\kf11}ANEH
+Dialogue: 0,0:00:34.50,0:00:35.82,Default,,0,0,0,,{\kf11}ANEH {\kf25}ANEH. {\kf10}OH
+Dialogue: 0,0:00:35.90,0:00:36.76,Default,,0,0,0,,{\kf32}OKE {\kf15}TAPI {\kf16}SUDUT
+Dialogue: 0,0:00:36.80,0:00:37.46,Default,,0,0,0,,{\kf24}PANDANGNYA {\kf24}BAGUS {\kf9}SIH
+Dialogue: 0,0:00:37.52,0:00:38.66,Default,,0,0,0,,{\kf17}SUDUT {\kf32}PANDANGNYA {\kf51}ARTINYA
+Dialogue: 0,0:00:38.92,0:00:40.16,Default,,0,0,0,,{\kf30}MELIHAT {\kf27}BAHWA {\kf11}DENGAN
+Dialogue: 0,0:00:40.22,0:00:42.52,Default,,0,0,0,,{\kf17}SEGALA {\kf42}MACAM {\kf71}AGENDA-AGENDA
+Dialogue: 0,0:00:42.56,0:00:43.66,Default,,0,0,0,,{\kf8}YANG {\kf51}ADA {\kf31}BERPIKIR
+Dialogue: 0,0:00:43.72,0:00:46.30,Default,,0,0,0,,{\kf28}BAHWA {\kf70}AKHIRNYA {\kf42}BERFUNGSI
+Dialogue: 0,0:00:46.38,0:00:46.96,Default,,0,0,0,,{\kf8}NIH {\kf21}SAYA {\kf16}NIH
+Dialogue: 0,0:00:47.16,0:00:48.64,Default,,0,0,0,,{\kf7}IYA {\kf25}ADA {\kf24}MASALAH
+Dialogue: 0,0:00:48.66,0:00:48.96,Default,,0,0,0,,{\kf6}YANG {\kf12}HARUS {\kf8}GUE
+Dialogue: 0,0:00:48.98,0:00:49.76,Default,,0,0,0,,{\kf42}PECAHIN, {\kf14}ADA {\kf11}HAL
+Dialogue: 0,0:00:49.78,0:00:50.10,Default,,0,0,0,,{\kf8}YANG {\kf11}HARUS {\kf5}GUE
+Dialogue: 0,0:00:50.16,0:00:51.48,Default,,0,0,0,,{\kf52}KERJAIN, {\kf20}ADA {\kf13}APA
+Dialogue: 0,0:00:51.52,0:00:52.68,Default,,0,0,0,,{\kf21}SEGALA {\kf14}MACAM. {\kf76}TAPI
+Dialogue: 0,0:00:52.78,0:00:53.44,Default,,0,0,0,,{\kf31}EFEKNYA {\kf10}GUE {\kf14}JADI
+Dialogue: 0,0:00:53.52,0:00:56.66,Default,,0,0,0,,{\kf15}NGGAK {\kf212}MENIKMATI {\kf60}APA
+Dialogue: 0,0:00:56.70,0:00:58.14,Default,,0,0,0,,{\kf14}YANG {\kf59}GUE {\kf52}LAKUIN.
+Dialogue: 0,0:00:58.46,0:00:59.78,Default,,0,0,0,,{\kf35}MAKSUDNYA {\kf71}GUE {\kf16}TIDAK
+Dialogue: 0,0:00:59.80,0:01:00.74,Default,,0,0,0,,{\kf39}MENIKMATI {\kf20}WAKTU {\kf21}LUANG
+Dialogue: 0,0:01:00.80,0:01:02.76,Default,,0,0,0,,{\kf24}GITU. {\kf12}ITU {\kf43}KUTUKANNYA
+Dialogue: 0,0:01:02.80,0:01:04.04,Default,,0,0,0,,{\kf6}DI {\kf92}SITU {\kf12}JADI
+Dialogue: 0,0:01:04.06,0:01:05.18,Default,,0,0,0,,{\kf15}LEBIH {\kf57}SENANG {\kf22}BANYAK
+Dialogue: 0,0:01:05.22,0:01:06.44,Default,,0,0,0,,{\kf57}KERJAANNYA {\kf38}GITU {\kf5}IYA.
+Dialogue: 0,0:01:08.66,0:01:09.24,Default,,0,0,0,,{\kf35}UDAH {\kf6}KE {\kf10}ARAH
+Dialogue: 0,0:01:09.30,0:01:10.02,Default,,0,0,0,,{\kf7}NGGAK {\kf20}SEHAT {\kf33}SIH
+Dialogue: 0,0:01:10.06,0:01:11.60,Default,,0,0,0,,{\kf28}MENURUT {\kf17}GUA {\kf21}SEMUA
+Dialogue: 0,0:01:11.64,0:01:12.74,Default,,0,0,0,,{\kf56}KERJA-KERJAAN {\kf18}GUE {\kf23}MAKANYA
+Dialogue: 0,0:01:12.80,0:01:13.86,Default,,0,0,0,,{\kf25}COBA {\kf23}CAMPING {\kf9}DULU
+Dialogue: 0,0:01:13.92,0:01:14.78,Default,,0,0,0,,{\kf10}DAH {\kf20}TANGKAL {\kf39}PINUS.
+Dialogue: 0,0:01:15.04,0:01:15.66,Default,,0,0,0,,{\kf25}SEMARI {\kf6}DI {\kf20}SANA
+Dialogue: 0,0:01:15.90,0:01:16.76,Default,,0,0,0,,{\kf13}ADA {\kf48}INTERNETNYA, {\kf12}ADA
+Dialogue: 0,0:01:16.80,0:01:17.54,Default,,0,0,0,,{\kf43}WIFINYA {\kf11}KALAU {\kf10}MAU
+Dialogue: 0,0:01:17.56,0:01:18.18,Default,,0,0,0,,{\kf21}KERJA {\kf20}KERJA {\kf15}MALAH
+Dialogue: 0,0:01:18.20,0:01:19.80,Default,,0,0,0,,{\kf26}KERJA {\kf34}TAPI {\kf10}YA
+Dialogue: 0,0:01:19.86,0:01:20.74,Default,,0,0,0,,{\kf37}MISALKAN {\kf14}KALAU {\kf23}PENGEN
+Dialogue: 0,0:01:20.78,0:01:20.98,Default,,0,0,0,,{\kf20}KERJA
