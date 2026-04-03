@@ -152,26 +152,37 @@ def _get_elevenlabs_keys() -> list:
 
 
 def _get_elevenlabs_male_voice(api_key: str) -> str:
-    """Fetch the first male voice ID available from ElevenLabs."""
+    """Fetch the first male voice ID available from ElevenLabs, prioritizing a specific ID."""
     import requests
     url = "https://api.elevenlabs.io/v1/voices"
     headers = {"xi-api-key": api_key}
+    
+    # Priority ID from user
+    PRIORITY_VOICE_ID = "plgKUYgnlZ1DCNh54DwJ"
+    
     try:
         response = requests.get(url, headers=headers)
         if response.status_code == 200:
             voices = response.json().get("voices", [])
-            # Priority 1: Male voice
+            
+            # Priority 0: Check if our preferred voice is available
+            for v in voices:
+                if v.get("voice_id") == PRIORITY_VOICE_ID:
+                    return PRIORITY_VOICE_ID
+            
+            # Priority 1: Other male voice
             for v in voices:
                 if v.get("labels", {}).get("gender") == "male":
                     return v["voice_id"]
-            # Priority 2: Any voice
+            
+            # Priority 2: Any available voice
             if voices:
                 return voices[0]["voice_id"]
     except Exception as e:
         print(f"Failed to fetch ElevenLabs voices: {e}")
         pass
 
-    return "EXAVITQu4vr4xnSDxMaL" # Ultimate fallback ID (Bella)
+    return PRIORITY_VOICE_ID  # Still try the priority ID as ultimate fallback
 
 
 async def _generate_tts_elevenlabs(text: str, voice_id: str, api_key: str, audio_path: str) -> tuple:
@@ -445,8 +456,8 @@ def generate_intro_video(
         key = eleven_keys[0] # Only use the first one (ELEVENLABS_API_TTS)
         print(f"[intro {index}] Attempting hook generation via ElevenLabs (ELEVENLABS_API_TTS)...")
         
-        # Using the specific voice ID requested by the user
-        voice_id = "1k39YpzqXZn52BgyLyGO"
+        # Using the specific voice ID requested by the user or finding available male voice
+        voice_id = _get_elevenlabs_male_voice(key)
         print(f"[intro {index}]   -> Using voice '{voice_id}'...")
         
         word_list, error_msg = _run_async(_generate_tts_elevenlabs(tts_hook, voice_id, key, audio_file))
@@ -480,11 +491,11 @@ def generate_intro_video(
         video_input = ["-ss", "0", "-t", str(total_dur), "-i", source_video_path]
         # Filter: Brighten and slight Contrast boost
         filter_v = "eq=brightness=0.05:contrast=1.15:saturation=1.1,format=yuv420p"
-        audio_map = "[0:a]volume=0.15[a_bg]; [1:a]volume=1.0[a_voice]; [a_bg][a_voice]amix=inputs=2:duration=first"
+        audio_map = "[0:a]volume=0.25[a_bg]; [1:a]volume=2.5[a_voice]; [a_bg][a_voice]amix=inputs=2:duration=first,volume=1.8"
     else:
         video_input = ["-f", "lavfi", "-i", f"color=c=#0f172a:s=720x1280:d={total_dur}"]
         filter_v = "format=yuv420p"
-        audio_map = "1:a:0"
+        audio_map = "[1:a]volume=2.0[a]"
 
     _build_ass_subtitles(visual_cue, word_list, duration, intro_ass, language)
 
