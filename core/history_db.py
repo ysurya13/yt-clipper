@@ -216,8 +216,10 @@ def add_theme(name, config_dict, is_default=0):
         INSERT OR REPLACE INTO themes (name, config_json, is_default)
         VALUES (?, ?, ?)
     ''', (name, json.dumps(config_dict), is_default))
+    theme_id = cursor.lastrowid
     conn.commit()
     conn.close()
+    return theme_id
 
 def get_themes():
     db_path = get_db_path()

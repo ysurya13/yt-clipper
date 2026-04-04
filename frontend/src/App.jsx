@@ -17,6 +17,7 @@ function App() {
   const [selectedThemeId, setSelectedThemeId] = useState(null)
   const [editingTheme, setEditingTheme] = useState(null) // { id, name, config }
   const [editConfig, setEditConfig] = useState({})
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [editName, setEditName] = useState('')
   const [history, setHistory] = useState([])
   const [loadingHistory, setLoadingHistory] = useState(false)
@@ -255,16 +256,25 @@ function App() {
     }
   }
 
-  const handleSaveTheme = async (name, config, isDefault = false) => {
+  const handleSaveTheme = async (name, config, isDefault = 0) => {
     try {
       const res = await fetch('http://localhost:8000/api/themes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, config, is_default: isDefault })
+        body: JSON.stringify({ name, config, is_default: isDefault === 1 })
       })
       if (res.ok) {
-        fetchThemes()
-        alert('Theme saved!')
+        const result = await res.json()
+        await fetchThemes()
+        
+        // Update editing state with the real ID from database
+        if (editingTheme.id === 'new' && result.id) {
+           setEditingTheme({ ...editingTheme, id: result.id })
+           setSelectedThemeId(result.id)
+           alert('Theme created and saved!')
+        } else {
+           alert('Theme updated!')
+        }
       }
     } catch (err) {
        alert('Failed to save theme: ' + err)
@@ -272,16 +282,16 @@ function App() {
   }
 
   const handleDeleteTheme = async (id) => {
-    if (!confirm('Delete this theme?')) return
     try {
       const res = await fetch(`http://localhost:8000/api/themes/${id}`, { method: 'DELETE' })
       if (res.ok) {
-        fetchThemes()
+        await fetchThemes()
         if (selectedThemeId === id) setSelectedThemeId(null)
         if (editingTheme?.id === id) setEditingTheme(null)
+        setShowDeleteConfirm(false)
       }
     } catch (err) {
-      alert('Delete failed: ' + err)
+       alert('Delete failed: ' + err)
     }
   }
 
@@ -289,28 +299,34 @@ function App() {
     setEditingTheme(theme)
     setEditName(theme.name)
     setEditConfig(JSON.parse(theme.config_json))
+    setShowDeleteConfirm(false)
   }
 
   const createNewTheme = () => {
     const defaultConf = {
+      titleFont: "Arial Black",
       titleColor: "#800000",
       titleBgColor: "#FFFF00",
       titleFontSize: 96,
-      titlePosition: "middle",
+      titleVertical: "middle",
+      titleHorizontal: "center",
+      subtitleFont: "Arial Black",
       subtitleStyle: "popup",
       subtitleColor: "#00FFFF",
       subtitleBgColor: "#000000",
       subtitleFontSize: 40,
-      subtitlePosition: "bottom",
+      subtitleVertical: "bottom",
+      subtitleHorizontal: "center",
       cropMode: "auto_track",
       hookLanguage: "en",
       subtitleLanguage: "mixed",
       whisperModel: "tiny",
       voiceId: ""
     }
-    setEditingTheme({ id: 'new', name: 'New Theme' })
+    setEditingTheme({ id: 'new', name: 'New Theme', is_default: 0 })
     setEditName('New Theme')
     setEditConfig(defaultConf)
+    setShowDeleteConfirm(false)
   }
 
   const handleAddAccount = async (e) => {
@@ -868,10 +884,33 @@ function App() {
                             <p className="text-muted text-sm mt-1">Configure your signature viral style.</p>
                          </div>
                          {editingTheme.id !== 'new' && !editingTheme.is_default && (
-                            <button className="delete-theme-link flex items-center gap-1" onClick={() => handleDeleteTheme(editingTheme.id)}>
-                               <Trash2 size={16} /> Delete Theme
-                            </button>
-                         )}
+                             <div className="flex items-center gap-3">
+                                {!showDeleteConfirm ? (
+                                   <button 
+                                      className="delete-theme-link flex items-center gap-1 text-muted hover:text-error transition-colors" 
+                                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowDeleteConfirm(true); }}
+                                   >
+                                      <Trash2 size={16} /> Delete Theme
+                                   </button>
+                                ) : (
+                                   <div className="flex items-center gap-2 bg-error/10 p-1.5 rounded-lg border border-error/20 animate-in fade-in slide-in-from-right-2">
+                                      <span className="text-[10px] font-bold text-error px-2">Confirm?</span>
+                                      <button 
+                                         className="bg-error text-white text-[10px] font-bold px-3 py-1 rounded-md hover:bg-error/80"
+                                         onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleDeleteTheme(editingTheme.id); }}
+                                      >
+                                         YES
+                                      </button>
+                                      <button 
+                                         className="bg-white/10 text-white text-[10px] font-bold px-3 py-1 rounded-md hover:bg-white/20"
+                                         onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowDeleteConfirm(false); }}
+                                      >
+                                         NO
+                                      </button>
+                                   </div>
+                                )}
+                             </div>
+                          )}
                       </div>
 
                       <div className="space-y-10">
@@ -894,29 +933,77 @@ function App() {
                                </h3>
                                
                                <div className="form-group mb-4">
-                                  <label className="text-xs text-muted mb-2 block">Intro Hook Colors</label>
-                                  <div className="flex items-center gap-4 bg-black/20 p-3 rounded-xl border border-white/5">
-                                     <div className="flex flex-col gap-1 items-center">
-                                       <input type="color" value={editConfig.titleColor} onChange={e => setEditConfig({...editConfig, titleColor: e.target.value})} className="h-10 w-10 cursor-pointer rounded-lg bg-transparent border-none" />
-                                       <span className="text-[10px] text-muted">Text</span>
+                                  <label className="text-xs text-muted mb-2 block">Hook Style (Font & Alignment)</label>
+                                  <div className="flex flex-col gap-2 bg-black/20 p-3 rounded-xl border border-white/5">
+                                     <div className="flex gap-2">
+                                        <select className="glass-input py-1 text-xs flex-1" value={editConfig.titleFont} onChange={e => setEditConfig({...editConfig, titleFont: e.target.value})}>
+                                           <option value="Arial Black">Arial Black</option>
+                                           <option value="Impact">Impact</option>
+                                           <option value="Verdana">Verdana</option>
+                                           <option value="Tahoma">Tahoma</option>
+                                           <option value="Montserrat">Montserrat</option>
+                                        </select>
+                                        <input type="number" className="glass-input py-1 text-xs w-16" value={editConfig.titleFontSize} onChange={e => setEditConfig({...editConfig, titleFontSize: parseInt(e.target.value)})} />
                                      </div>
-                                     <div className="flex flex-col gap-1 items-center">
-                                       <input type="color" value={editConfig.titleBgColor} onChange={e => setEditConfig({...editConfig, titleBgColor: e.target.value})} className="h-10 w-10 cursor-pointer rounded-lg bg-transparent border-none" />
-                                       <span className="text-[10px] text-muted">Background</span>
+                                     <div className="flex gap-2">
+                                        <select className="glass-input py-1 text-xs flex-1" value={editConfig.titleVertical} onChange={e => setEditConfig({...editConfig, titleVertical: e.target.value})}>
+                                           <option value="top">Top</option>
+                                           <option value="middle">Middle</option>
+                                           <option value="bottom">Bottom</option>
+                                        </select>
+                                        <select className="glass-input py-1 text-xs flex-1" value={editConfig.titleHorizontal} onChange={e => setEditConfig({...editConfig, titleHorizontal: e.target.value})}>
+                                           <option value="left">Left</option>
+                                           <option value="center">Center</option>
+                                           <option value="right">Right</option>
+                                        </select>
+                                     </div>
+                                     <div className="flex items-center gap-4 mt-1">
+                                        <div className="flex flex-col gap-1 items-center">
+                                          <input type="color" value={editConfig.titleColor} onChange={e => setEditConfig({...editConfig, titleColor: e.target.value})} className="h-8 w-8 cursor-pointer rounded-lg bg-transparent border-none" />
+                                          <span className="text-[10px] text-muted">Text</span>
+                                        </div>
+                                        <div className="flex flex-col gap-1 items-center">
+                                          <input type="color" value={editConfig.titleBgColor} onChange={e => setEditConfig({...editConfig, titleBgColor: e.target.value})} className="h-8 w-8 cursor-pointer rounded-lg bg-transparent border-none" />
+                                          <span className="text-[10px] text-muted">BG</span>
+                                        </div>
                                      </div>
                                   </div>
                                </div>
 
                                <div className="form-group mb-4">
-                                  <label className="text-xs text-muted mb-2 block">Subtitles Style</label>
-                                  <div className="flex items-center gap-4 bg-black/20 p-3 rounded-xl border border-white/5">
-                                     <div className="flex flex-col gap-1 items-center">
-                                       <input type="color" value={editConfig.subtitleColor} onChange={e => setEditConfig({...editConfig, subtitleColor: e.target.value})} className="h-10 w-10 cursor-pointer rounded-lg bg-transparent border-none" />
-                                       <span className="text-[10px] text-muted">Text</span>
+                                  <label className="text-xs text-muted mb-2 block">Subtitles Style (Font & Alignment)</label>
+                                  <div className="flex flex-col gap-2 bg-black/20 p-3 rounded-xl border border-white/5">
+                                     <div className="flex gap-2">
+                                        <select className="glass-input py-1 text-xs flex-1" value={editConfig.subtitleFont} onChange={e => setEditConfig({...editConfig, subtitleFont: e.target.value})}>
+                                           <option value="Arial Black">Arial Black</option>
+                                           <option value="Impact">Impact</option>
+                                           <option value="Verdana">Verdana</option>
+                                           <option value="Tahoma">Tahoma</option>
+                                           <option value="Montserrat">Montserrat</option>
+                                        </select>
+                                        <input type="number" className="glass-input py-1 text-xs w-16" value={editConfig.subtitleFontSize} onChange={e => setEditConfig({...editConfig, subtitleFontSize: parseInt(e.target.value)})} />
                                      </div>
-                                     <div className="flex flex-col gap-1 items-center">
-                                       <input type="color" value={editConfig.subtitleBgColor} onChange={e => setEditConfig({...editConfig, subtitleBgColor: e.target.value})} className="h-10 w-10 cursor-pointer rounded-lg bg-transparent border-none" />
-                                       <span className="text-[10px] text-muted">Background</span>
+                                     <div className="flex gap-2">
+                                        <select className="glass-input py-1 text-xs flex-1" value={editConfig.subtitleVertical} onChange={e => setEditConfig({...editConfig, subtitleVertical: e.target.value})}>
+                                           <option value="top">Top</option>
+                                           <option value="middle">Middle</option>
+                                           <option value="bottom">Bottom</option>
+                                        </select>
+                                        <select className="glass-input py-1 text-xs flex-1" value={editConfig.subtitleHorizontal} onChange={e => setEditConfig({...editConfig, subtitleHorizontal: e.target.value})}>
+                                           <option value="left">Left</option>
+                                           <option value="center">Center</option>
+                                           <option value="right">Right</option>
+                                        </select>
+                                     </div>
+                                     <div className="flex items-center gap-4 mt-1">
+                                        <div className="flex flex-col gap-1 items-center">
+                                          <input type="color" value={editConfig.subtitleColor} onChange={e => setEditConfig({...editConfig, subtitleColor: e.target.value})} className="h-8 w-8 cursor-pointer rounded-lg bg-transparent border-none" />
+                                          <span className="text-[10px] text-muted">Text</span>
+                                        </div>
+                                        <div className="flex flex-col gap-1 items-center">
+                                          <input type="color" value={editConfig.subtitleBgColor} onChange={e => setEditConfig({...editConfig, subtitleBgColor: e.target.value})} className="h-8 w-8 cursor-pointer rounded-lg bg-transparent border-none" />
+                                          <span className="text-[10px] text-muted">BG</span>
+                                        </div>
                                      </div>
                                   </div>
                                </div>
@@ -1012,20 +1099,19 @@ function App() {
                                  style={{ 
                                     backgroundColor: editConfig.titleBgColor, 
                                     color: editConfig.titleColor,
-                                    // Scale font size for preview: 96 original -> ~24 preview
                                     fontSize: '18px',
                                     padding: '8px 12px',
                                     borderRadius: '4px',
                                     fontWeight: '900',
-                                    textAlign: 'center',
+                                    textAlign: editConfig.titleHorizontal || 'center',
                                     position: 'absolute',
                                     width: '80%',
-                                    left: '10%',
+                                    left: editConfig.titleHorizontal === 'left' ? '5%' : editConfig.titleHorizontal === 'right' ? '15%' : '10%',
                                     zIndex: 10,
                                     transform: 'rotate(-2deg)',
                                     boxShadow: `0 10px 30px -10px ${editConfig.titleBgColor}80`,
-                                    // Position mapping
-                                    top: editConfig.titlePosition === 'top' ? '15%' : editConfig.titlePosition === 'middle' ? '40%' : '65%'
+                                    top: editConfig.titleVertical === 'top' ? '15%' : editConfig.titleVertical === 'middle' ? '40%' : '65%',
+                                    fontFamily: editConfig.titleFont || 'Arial Black'
                                  }}
                               >
                                  VIRAL HOOK SAMPLE
@@ -1040,14 +1126,13 @@ function App() {
                                     fontSize: '14px',
                                     padding: '6px 12px',
                                     fontWeight: '700',
-                                    textAlign: 'center',
+                                    textAlign: editConfig.subtitleHorizontal || 'center',
                                     position: 'absolute',
-                                    bottom: '15%',
                                     width: '70%',
-                                    left: '15%',
+                                    left: editConfig.subtitleHorizontal === 'left' ? '5%' : editConfig.subtitleHorizontal === 'right' ? '25%' : '15%',
                                     zIndex: 10,
-                                    // position mapping
-                                    bottom: editConfig.subtitlePosition === 'bottom' ? '15%' : editConfig.subtitlePosition === 'middle' ? '45%' : '75%'
+                                    bottom: editConfig.subtitleVertical === 'bottom' ? '15%' : editConfig.subtitleVertical === 'middle' ? '45%' : '75%',
+                                    fontFamily: editConfig.subtitleFont || 'Arial Black'
                                  }}
                               >
                                  {editConfig.subtitleStyle === 'karaoke' ? (

@@ -18,33 +18,41 @@ def hex_to_ass(hex_color):
         return f"&H00{b}{g}{r}"
     return "&H00FFFFFF"
 
-def get_alignment(pos):
+def get_ass_alignment(vertical, horizontal):
     """
-    Maps top, middle, bottom to ASS alignment codes.
-    2: Bottom-center, 5: Middle-center, 8: Top-center
+    Maps vertical (top, middle, bottom) and horizontal (left, center, right)
+    to ASS alignment codes (1-9).
     """
-    mapping = {
-        "top": 8,
-        "middle": 5,
-        "bottom": 2
-    }
-    return mapping.get(pos.lower(), 2)
+    v_map = {"top": 7, "middle": 4, "bottom": 1}
+    h_map = {"left": 0, "center": 1, "right": 2}
+    
+    base = v_map.get(vertical.lower(), 1)
+    offset = h_map.get(horizontal.lower(), 1)
+    return base + offset
 
 def generate_ass_header(style_config, style_name="Default"):
     """
     Generates the ASS file header and styles based on theme config.
     """
-    title_font = "Arial Black"
-    primary_color = hex_to_ass(style_config.get("subtitleColor", "#00FFFF"))
-    back_color = hex_to_ass(style_config.get("subtitleBgColor", "#000000"))
-    font_size = style_config.get("subtitleFontSize", 60)
-    alignment = get_alignment(style_config.get("subtitlePosition", "bottom"))
+    # Subtitle Style
+    subtitle_font = style_config.get("subtitleFont", "Arial Black")
+    subtitle_color = hex_to_ass(style_config.get("subtitleColor", "#00FFFF"))
+    subtitle_bg = hex_to_ass(style_config.get("subtitleBgColor", "#000000"))
+    subtitle_font_size = style_config.get("subtitleFontSize", 60)
+    
+    subtitle_v = style_config.get("subtitleVertical", "bottom")
+    subtitle_h = style_config.get("subtitleHorizontal", "center")
+    # Compatibility with old single-pos field
+    if "subtitlePosition" in style_config and ("subtitleVertical" not in style_config):
+        subtitle_v = style_config["subtitlePosition"]
+
+    subtitle_alignment = get_ass_alignment(subtitle_v, subtitle_h)
     
     # MarginV adjustment based on position
     margin_v = 150
-    if alignment == 8: margin_v = 100 # Top
-    if alignment == 5: margin_v = 0   # Middle
-    if alignment == 2: margin_v = 150 # Bottom
+    if subtitle_v == "top": margin_v = 100
+    if subtitle_v == "middle": margin_v = 0
+    if subtitle_v == "bottom": margin_v = 150
 
     header = (
         "[Script Info]\n"
@@ -58,20 +66,28 @@ def generate_ass_header(style_config, style_name="Default"):
     
     # Main Subtitle Style
     header += (
-        f"Style: {style_name},{title_font},{font_size},{primary_color},&H00FFFFFF,{back_color},{back_color},"
-        f"1,0,0,0,100,100,0,0,1,3,1,{alignment},50,50,{margin_v},1\n"
+        f"Style: {style_name},{subtitle_font},{subtitle_font_size},{subtitle_color},&H00FFFFFF,{subtitle_bg},{subtitle_bg},"
+        f"1,0,0,0,100,100,0,0,1,3,1,{subtitle_alignment},50,50,{margin_v},1\n"
     )
     
     # Hook Title Style (often larger and centered)
+    title_font = style_config.get("titleFont", "Arial Black")
     title_color = hex_to_ass(style_config.get("titleColor", "#800000"))
     title_bg = hex_to_ass(style_config.get("titleBgColor", "#FFFF00"))
     title_font_size = style_config.get("titleFontSize", 96)
-    title_alignment = get_alignment(style_config.get("titlePosition", "middle"))
+    
+    title_v = style_config.get("titleVertical", "middle")
+    title_h = style_config.get("titleHorizontal", "center")
+    # Compatibility with old single-pos field
+    if "titlePosition" in style_config and ("titleVertical" not in style_config):
+        title_v = style_config["titlePosition"]
+
+    title_alignment = get_ass_alignment(title_v, title_h)
     
     title_margin_v = 100
-    if title_alignment == 8: title_margin_v = 120
-    if title_alignment == 5: title_margin_v = 0
-    if title_alignment == 2: title_margin_v = 120
+    if title_v == "top": title_margin_v = 120
+    if title_v == "middle": title_margin_v = 0
+    if title_v == "bottom": title_margin_v = 120
 
     header += (
         f"Style: Title,{title_font},{title_font_size},{title_color},&H000000FF,{title_bg},{title_bg},"

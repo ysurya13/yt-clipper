@@ -538,8 +538,8 @@ def list_themes_endpoint():
 @app.post("/api/themes")
 def add_theme_endpoint(req: ThemeCreate):
     try:
-        add_theme(req.name, req.config, 1 if req.is_default else 0)
-        return {"status": "success"}
+        theme_id = add_theme(req.name, req.config, 1 if req.is_default else 0)
+        return {"status": "success", "id": theme_id}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
