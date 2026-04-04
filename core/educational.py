@@ -406,50 +406,27 @@ def _build_ass_subtitles(
     word_list: list,
     duration: float,
     ass_path: str,
-    language: str,
+    style_config: dict,
 ) -> None:
     """
-    Write an ASS subtitle file implementing high-visibility viral hooks:
-    
-    Layer 0 - Visual Cue title (Static bold hook in the middle, yellow, with box).
-    Layer 1 - Kinetic captions (Word-by-word at the bottom, cyan, with box).
+    Write an ASS subtitle file implementing viral hooks using style_utils.
     """
-    COLOR_YELLOW       = "&H0000FFFF"
-    COLOR_CYAN         = "&H00FFFF00"
-    COLOR_BLACK_BOX    = "&H90000000"
-
-    # ✅ Correct maroon (BGR format)
-    COLOR_MAROON       = "&H00000080"
-
-    end_ass = _seconds_to_ass_time(duration)
-
+    from core.style_utils import generate_ass_header, generate_kinetic_events, format_ass_time
+    
+    header = generate_ass_header(style_config, style_name="Kinetic")
+    subtitle_style = style_config.get("subtitleStyle", "popup")
+    
     with open(ass_path, "w", encoding="utf-8") as f:
-        f.write("[Script Info]\nScriptType: v4.00+\nPlayResX: 720\nPlayResY: 1280\nScaledBorderAndShadow: yes\n\n")
-        f.write("[V4+ Styles]\n")
-        f.write("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
+        f.write(header)
         
-        # ✅ BIG TITLE STYLE (Maroon text, Yellow box)
-        f.write(
-            f"Style: Title,Arial Black,96,{COLOR_MAROON},&H000000FF,{COLOR_YELLOW},{COLOR_YELLOW},"
-            "1,0,0,0,100,100,3,0,3,30,0,4,80,40,100,1\n"
-        )
-
-        # Kinetic Style (unchanged)
-        f.write(
-            f"Style: Kinetic,Arial Black,40,{COLOR_CYAN},&H0000FFFF,{COLOR_BLACK_BOX},{COLOR_BLACK_BOX},"
-            "1,0,0,0,100,100,0,0,3,2,1,2,50,50,150,1\n\n"
-        )
-
-        f.write("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
-        
-        # Title
-        f.write(f"Dialogue: 0,0:00:00.00,{end_ass},Title,,0,0,0,,{visual_cue}\n")
+        # Title (Hook)
+        end_ass = format_ass_time(duration)
+        f.write(f"Dialogue: 1,0:00:00.00,{end_ass},Title,,0,0,0,,{visual_cue}\n")
         
         # Kinetic captions
-        for i, word in enumerate(word_list):
-            st = _seconds_to_ass_time(word["start"])
-            et = _seconds_to_ass_time(word["end"])
-            f.write(f"Dialogue: 1,{st},{et},Kinetic,,0,0,0,,{word['text'].upper()}\n")
+        kinetic_events = generate_kinetic_events(word_list, style_name="Kinetic", effect_type=subtitle_style)
+        for ev in kinetic_events:
+            f.write(ev + "\n")
 
 
 def generate_intro_video(
@@ -457,6 +434,7 @@ def generate_intro_video(
     index: int,
     language: str = "en",
     source_video_path: str = None,
+    theme_config: dict = None,
 ) -> str:
     """
     Generate the overhaul intro video:
@@ -485,7 +463,10 @@ def generate_intro_video(
         print(f"[intro {index}] Attempting hook generation via ElevenLabs (ELEVENLABS_API_TTS)...")
         
         # Using the specific voice ID requested by the user or finding available male voice
-        voice_id = _get_elevenlabs_male_voice(key)
+        # Using theme voice if provided
+        voice_id = theme_config.get("voiceId") if theme_config else None
+        if not voice_id:
+            voice_id = _get_elevenlabs_male_voice(key)
         print(f"[intro {index}]   -> Using voice '{voice_id}'...")
         
         word_list, error_msg = _run_async(_generate_tts_elevenlabs(tts_hook, voice_id, key, audio_file))
@@ -525,7 +506,7 @@ def generate_intro_video(
         filter_v = "format=yuv420p"
         audio_map = "[1:a]volume=2.0[a]"
 
-    _build_ass_subtitles(visual_cue, word_list, duration, intro_ass, language)
+    _build_ass_subtitles(visual_cue, word_list, duration, intro_ass, theme_config or {})
 
     # Step 4: Final Render (Combine and Burn)
     abs_ass = os.path.abspath(intro_ass).replace("\\", "/").replace(":", "\\:")

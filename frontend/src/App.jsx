@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw, Plus } from 'lucide-react'
+import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw, Plus, Save, Edit3, Cpu, Info, Menu } from 'lucide-react'
 import './index.css'
 
 function App() {
@@ -12,7 +12,12 @@ function App() {
   const [whisperModel, setWhisperModel] = useState('tiny')
 
   const [phase, setPhase] = useState('input')
-  const [view, setView] = useState('studio') // 'studio', 'history', 'accounts'
+  const [view, setView] = useState('studio') // 'studio', 'history', 'accounts', 'customization'
+  const [themes, setThemes] = useState([])
+  const [selectedThemeId, setSelectedThemeId] = useState(null)
+  const [editingTheme, setEditingTheme] = useState(null) // { id, name, config }
+  const [editConfig, setEditConfig] = useState({})
+  const [editName, setEditName] = useState('')
   const [history, setHistory] = useState([])
   const [loadingHistory, setLoadingHistory] = useState(false)
   const [message, setMessage] = useState('')
@@ -233,6 +238,80 @@ function App() {
       setAccountLoading(false)
     }
   }
+  
+  const fetchThemes = async () => {
+    try {
+      const res = await fetch('http://localhost:8000/api/themes')
+      if (res.ok) {
+        const data = await res.json()
+        setThemes(data)
+        if (data.length > 0 && !selectedThemeId) {
+          const defaultTheme = data.find(t => t.is_default) || data[0]
+          setSelectedThemeId(defaultTheme.id)
+        }
+      }
+    } catch (err) {
+      console.error("Failed to fetch themes:", err)
+    }
+  }
+
+  const handleSaveTheme = async (name, config, isDefault = false) => {
+    try {
+      const res = await fetch('http://localhost:8000/api/themes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, config, is_default: isDefault })
+      })
+      if (res.ok) {
+        fetchThemes()
+        alert('Theme saved!')
+      }
+    } catch (err) {
+       alert('Failed to save theme: ' + err)
+    }
+  }
+
+  const handleDeleteTheme = async (id) => {
+    if (!confirm('Delete this theme?')) return
+    try {
+      const res = await fetch(`http://localhost:8000/api/themes/${id}`, { method: 'DELETE' })
+      if (res.ok) {
+        fetchThemes()
+        if (selectedThemeId === id) setSelectedThemeId(null)
+        if (editingTheme?.id === id) setEditingTheme(null)
+      }
+    } catch (err) {
+      alert('Delete failed: ' + err)
+    }
+  }
+
+  const startEditingTheme = (theme) => {
+    setEditingTheme(theme)
+    setEditName(theme.name)
+    setEditConfig(JSON.parse(theme.config_json))
+  }
+
+  const createNewTheme = () => {
+    const defaultConf = {
+      titleColor: "#800000",
+      titleBgColor: "#FFFF00",
+      titleFontSize: 96,
+      titlePosition: "middle",
+      subtitleStyle: "popup",
+      subtitleColor: "#00FFFF",
+      subtitleBgColor: "#000000",
+      subtitleFontSize: 40,
+      subtitlePosition: "bottom",
+      cropMode: "auto_track",
+      hookLanguage: "en",
+      subtitleLanguage: "mixed",
+      whisperModel: "tiny",
+      voiceId: ""
+    }
+    setEditingTheme({ id: 'new', name: 'New Theme' })
+    setEditName('New Theme')
+    setEditConfig(defaultConf)
+  }
 
   const handleAddAccount = async (e) => {
     e.preventDefault()
@@ -347,13 +426,16 @@ function App() {
 
   useEffect(() => {
     fetchAccounts()
+    fetchThemes()
   }, [])
-
+  
   useEffect(() => {
     if (view === 'history') {
       fetchHistory()
     } else if (view === 'accounts') {
       fetchAccounts()
+    } else if (view === 'studio' || view === 'customization') {
+      fetchThemes()
     }
   }, [view])
 
@@ -396,8 +478,9 @@ function App() {
           use_subtitle: useSubtitle,
           subtitle_language: subtitleLanguage,
           whisper_model: whisperModel,
-          add_education_intro: addEducationIntro,
-          hook_language: hookLanguage,
+          add_education_intro: addEducationIntro, // Legacy but kept for compatibility
+          hook_language: hookLanguage, // Legacy
+          theme_id: selectedThemeId,
           management_id: selectedNiche || null
         })
       })
@@ -469,27 +552,29 @@ function App() {
           <button className={`nav-link ${view === 'history' ? 'active' : ''}`} onClick={() => { setView('history'); closePreview(); }}>
             <History size={18} /> History
           </button>
+          <button className={`nav-link ${view === 'customization' ? 'active' : ''}`} onClick={() => { setView('customization'); closePreview(); }}>
+            <Settings size={18} /> Customization
+          </button>
           <button className={`nav-link ${view === 'accounts' ? 'active' : ''}`} onClick={() => { setView('accounts'); closePreview(); }}>
-            <Settings size={18} /> Accounts
+            <Smartphone size={18} /> Accounts
           </button>
         </nav>
       </header>
 
       <main className="dashboard z-10 w-full" style={{ maxWidth: '1400px' }}>
-
         {view === 'studio' ? (
           <>
             <p className="subtitle">Identify viral spikes and auto-frame them perfectly.</p>
             <div className="content-grid" style={{ gridTemplateColumns: 'minmax(400px, 1fr) 2fr' }}>
-
+              
               {/* ── Left Panel: Settings ── */}
               <div className="glass-panel">
                 <h2 className="panel-title"><Settings size={20} /> Target Engine</h2>
-
+                
                 <form onSubmit={handleAnalyze} className="clip-form">
                   <div className="form-group">
                     <label>Target Niche (Account Set)</label>
-                    <select
+                    <select 
                       className="input-field"
                       value={selectedNiche}
                       onChange={(e) => setSelectedNiche(e.target.value)}
@@ -507,8 +592,8 @@ function App() {
 
                   <div className="form-group">
                     <label>YouTube Link</label>
-                    <input
-                      type="url" required
+                    <input 
+                      type="url" required 
                       placeholder="https://youtu.be/..."
                       value={url}
                       onChange={(e) => setUrl(e.target.value)}
@@ -518,82 +603,37 @@ function App() {
                   </div>
 
                   <div className="form-group">
-                    <label>Crop Mechanic</label>
-                    <div className="grid-2">
-                      {[
-                        { value: 'default', label: 'Center', icon: <Smartphone size={24} /> },
-                        { value: 'auto_track', label: 'Auto-Track', icon: <Smartphone size={24} />, badge: 'AI' },
-                        { value: 'split_left', label: 'Split (L)', icon: <div className="split-icon" /> },
-                        { value: 'split_right', label: 'Split (R)', icon: <div className="split-icon" /> },
-                      ].map(({ value, label, icon, badge }) => (
-                        <label key={value} className={`radio-card ${cropMode === value ? 'active' : ''}`}>
-                          <input type="radio" value={value} checked={cropMode === value} onChange={(e) => setCropMode(e.target.value)} />
-                          {badge && <div className="badge">{badge}</div>}
-                          {icon}
-                          <span>{label}</span>
-                        </label>
+                    <label>Select Video Theme</label>
+                    <select 
+                      className="input-field"
+                      value={selectedThemeId || ''}
+                      onChange={(e) => setSelectedThemeId(parseInt(e.target.value))}
+                      disabled={themes.length === 0}
+                      style={{ fontSize: '1.1rem', padding: '0.8rem', borderColor: 'var(--primary)' }}
+                    >
+                      {themes.map(t => (
+                        <option key={t.id} value={t.id}>
+                          ✨ {t.name} {t.is_default ? '(Default)' : ''}
+                        </option>
                       ))}
-                    </div>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="toggle-container" style={{ marginBottom: '1rem' }}>
-                      <div className="toggle-text"><Video size={20} /><span>AI Avatar Educational Hook</span></div>
-                      <input type="checkbox" checked={addEducationIntro} onChange={(e) => setAddEducationIntro(e.target.checked)} />
-                      <span className="slider"></span>
-                    </label>
-                    {addEducationIntro && (
-                      <div className="grid-2 mb-4">
-                        <div>
-                          <label>Hook Language</label>
-                          <select value={hookLanguage} onChange={(e) => setHookLanguage(e.target.value)} className="input-field" style={{ marginBottom: '1rem' }}>
-                            <option value="en">English</option>
-                            <option value="id">Indonesian</option>
-                          </select>
-                        </div>
-                      </div>
-                    )}
-                    <label className="toggle-container" style={{ marginBottom: useSubtitle ? '1rem' : '0' }}>
-                      <div className="toggle-text"><FileText size={20} /><span>Burn AI Subtitles</span></div>
-                      <input type="checkbox" checked={useSubtitle} onChange={(e) => setUseSubtitle(e.target.checked)} />
-                      <span className="slider"></span>
-                    </label>
-                    {useSubtitle && (
-                      <div className="grid-2">
-                        <div>
-                          <label>Language</label>
-                          <select value={subtitleLanguage} onChange={(e) => setSubtitleLanguage(e.target.value)} className="input-field">
-                            <option value="mixed">Mixed (ID/EN) Auto</option>
-                            <option value="id">Indonesian Only</option>
-                            <option value="en">English Only</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label>AI Model</label>
-                          <select value={whisperModel} onChange={(e) => setWhisperModel(e.target.value)} className="input-field">
-                            <option value="tiny">Tiny (Fast)</option>
-                            <option value="small">Small (Good)</option>
-                            <option value="medium">Medium</option>
-                            <option value="large-v3">Large v3 (Best)</option>
-                          </select>
-                        </div>
-                      </div>
-                    )}
+                    </select>
+                    <p className="text-xs text-muted mt-2">Themes control styles, crop mode, and voice settings. Manage them in the Customization tab.</p>
                   </div>
 
                   {phase === 'input' && <button type="submit" className="generate-btn"><ChevronRight size={20} /> Scan For Heatmap</button>}
                   {phase === 'analyzing' && <button type="button" disabled className="generate-btn"><Loader className="spinner" size={20} /> Analyzing Source...</button>}
                   {phase === 'select' && <button type="button" onClick={handleProcess} className="generate-btn" disabled={selectedIndices.size === 0}><Play size={20} fill="currentColor" /> Generate {selectedIndices.size} Clip(s)</button>}
                   {phase === 'processing' && <button type="button" disabled className="generate-btn"><Loader className="spinner" size={20} /> Generating Batch...</button>}
+
                   {(phase === 'error' || phase === 'completed') && (
                     <button type="button" onClick={() => { setPhase('input'); setAvailableSegments([]); setGeneratedClips([]) }} className="generate-btn bg-error">
-                      Reset &amp; Start Over
+                      Reset & Start Over
                     </button>
                   )}
                 </form>
               </div>
 
-              {/* ── Right Panel ── */}
+              {/* ── Right Panel: Result ── */}
               <div className="glass-panel preview-panel items-start w-full">
                 <h2 className="panel-title w-full m-0">Studio Output</h2>
 
@@ -792,10 +832,269 @@ function App() {
                     </div>
                   </div>
                 )}
-
               </div>
             </div>
           </>
+        ) : view === 'customization' ? (
+          <div className="customization-view w-full mt-4 flex gap-6 min-h-[700px] items-start">
+             {/* Sidebar: Theme List */}
+             <div className="glass-panel w-72 shrink-0 flex flex-col items-start gap-4 p-6 self-stretch">
+                <h2 className="panel-title mb-2 flex items-center gap-2"><Menu size={20} /> Themes</h2>
+                <div className="flex flex-col w-full gap-2 overflow-y-auto max-h-[500px] custom-scrollbar">
+                   {themes.map(t => (
+                      <button 
+                        key={t.id} 
+                        className={`theme-list-item ${editingTheme?.id === t.id ? 'active' : ''}`}
+                        onClick={() => startEditingTheme(t)}
+                      >
+                         <span className="flex-1 text-left truncate">✨ {t.name}</span>
+                         {t.is_default === 1 && <span className="text-[10px] bg-primary/20 text-primary px-1.5 py-0.5 rounded-full font-bold">DEF</span>}
+                      </button>
+                   ))}
+                </div>
+                <button className="create-theme-btn w-full mt-auto" onClick={createNewTheme}>
+                   <Plus size={16} /> Create Theme
+                </button>
+             </div>
+
+             {/* Main: Editor & Preview */}
+             {editingTheme ? (
+                <div className="flex-1 flex gap-6 items-start">
+                   {/* Editor Form */}
+                   <div className="glass-panel flex-1 p-8">
+                      <div className="flex justify-between items-center mb-10">
+                         <div>
+                            <h2 className="panel-title m-0 flex items-center gap-2"><Edit3 size={24} /> {editingTheme.id === 'new' ? 'New Theme' : 'Edit Theme'}</h2>
+                            <p className="text-muted text-sm mt-1">Configure your signature viral style.</p>
+                         </div>
+                         {editingTheme.id !== 'new' && !editingTheme.is_default && (
+                            <button className="delete-theme-link flex items-center gap-1" onClick={() => handleDeleteTheme(editingTheme.id)}>
+                               <Trash2 size={16} /> Delete Theme
+                            </button>
+                         )}
+                      </div>
+
+                      <div className="space-y-10">
+                         {/* Name Input */}
+                         <div className="glass-input-group">
+                            <label className="text-xs uppercase tracking-[0.2em] font-bold text-primary mb-2 block">Theme Identifier</label>
+                            <input 
+                               type="text" className="glass-input text-xl font-bold" 
+                               value={editName} 
+                               onChange={e => setEditName(e.target.value)} 
+                               placeholder="Enter theme name..."
+                            />
+                         </div>
+
+                         <div className="grid grid-cols-2 gap-10">
+                            {/* Visuals Section */}
+                            <div className="space-y-6">
+                               <h3 className="text-sm font-bold flex items-center gap-2 border-b border-white/10 pb-2 mb-4">
+                                  <Video size={16} className="text-primary" /> Visual Aesthetics
+                               </h3>
+                               
+                               <div className="form-group mb-4">
+                                  <label className="text-xs text-muted mb-2 block">Intro Hook Colors</label>
+                                  <div className="flex items-center gap-4 bg-black/20 p-3 rounded-xl border border-white/5">
+                                     <div className="flex flex-col gap-1 items-center">
+                                       <input type="color" value={editConfig.titleColor} onChange={e => setEditConfig({...editConfig, titleColor: e.target.value})} className="h-10 w-10 cursor-pointer rounded-lg bg-transparent border-none" />
+                                       <span className="text-[10px] text-muted">Text</span>
+                                     </div>
+                                     <div className="flex flex-col gap-1 items-center">
+                                       <input type="color" value={editConfig.titleBgColor} onChange={e => setEditConfig({...editConfig, titleBgColor: e.target.value})} className="h-10 w-10 cursor-pointer rounded-lg bg-transparent border-none" />
+                                       <span className="text-[10px] text-muted">Background</span>
+                                     </div>
+                                  </div>
+                               </div>
+
+                               <div className="form-group mb-4">
+                                  <label className="text-xs text-muted mb-2 block">Subtitles Style</label>
+                                  <div className="flex items-center gap-4 bg-black/20 p-3 rounded-xl border border-white/5">
+                                     <div className="flex flex-col gap-1 items-center">
+                                       <input type="color" value={editConfig.subtitleColor} onChange={e => setEditConfig({...editConfig, subtitleColor: e.target.value})} className="h-10 w-10 cursor-pointer rounded-lg bg-transparent border-none" />
+                                       <span className="text-[10px] text-muted">Text</span>
+                                     </div>
+                                     <div className="flex flex-col gap-1 items-center">
+                                       <input type="color" value={editConfig.subtitleBgColor} onChange={e => setEditConfig({...editConfig, subtitleBgColor: e.target.value})} className="h-10 w-10 cursor-pointer rounded-lg bg-transparent border-none" />
+                                       <span className="text-[10px] text-muted">Background</span>
+                                     </div>
+                                  </div>
+                               </div>
+
+                               <div className="form-group">
+                                  <label className="text-xs text-muted mb-2 block">Animation Style</label>
+                                  <select className="glass-input py-2" value={editConfig.subtitleStyle} onChange={e => setEditConfig({...editConfig, subtitleStyle: e.target.value})}>
+                                     <option value="popup">Dynamic Tracking Popup</option>
+                                     <option value="karaoke">Classic Progressive Karaoke</option>
+                                     <option value="word">Simulated Word-by-Word</option>
+                                  </select>
+                               </div>
+                            </div>
+
+                            {/* Processing Section */}
+                            <div className="space-y-6">
+                               <h3 className="text-sm font-bold flex items-center gap-2 border-b border-white/10 pb-2 mb-4">
+                                  <Cpu size={16} className="text-primary" /> Processing Engine
+                               </h3>
+                               
+                               <div className="form-group">
+                                  <label className="text-xs text-muted mb-2 block">Crop Mechanic</label>
+                                  <select className="glass-input py-2" value={editConfig.cropMode} onChange={e => setEditConfig({...editConfig, cropMode: e.target.value})}>
+                                     <option value="auto_track">AI Auto-Track (Face Detect)</option>
+                                     <option value="default">Traditional Center Crop</option>
+                                     <option value="split_left">Asymmetric Split (Left)</option>
+                                     <option value="split_right">Asymmetric Split (Right)</option>
+                                  </select>
+                               </div>
+
+                               <div className="grid grid-cols-2 gap-4">
+                                  <div className="form-group">
+                                     <label className="text-xs text-muted mb-2 block">Hook Lang</label>
+                                     <select className="glass-input py-2" value={editConfig.hookLanguage} onChange={e => setEditConfig({...editConfig, hookLanguage: e.target.value})}>
+                                        <option value="en">English</option>
+                                        <option value="id">Indonesian</option>
+                                     </select>
+                                  </div>
+                                  <div className="form-group">
+                                     <label className="text-xs text-muted mb-2 block">Subs Lang</label>
+                                     <select className="glass-input py-2" value={editConfig.subtitleLanguage} onChange={e => setEditConfig({...editConfig, subtitleLanguage: e.target.value})}>
+                                        <option value="mixed">Auto/Mixed</option>
+                                        <option value="id">Indonesian</option>
+                                        <option value="en">English</option>
+                                     </select>
+                                  </div>
+                               </div>
+
+                               <div className="form-group">
+                                  <label className="text-xs text-muted mb-2 block">ElevenLabs Voice ID</label>
+                                  <input 
+                                     type="text" className="glass-input py-2 font-mono text-sm" 
+                                     placeholder="Enter voice_id here..." 
+                                     value={editConfig.voiceId} 
+                                     onChange={e => setEditConfig({...editConfig, voiceId: e.target.value})} 
+                                  />
+                               </div>
+                            </div>
+                         </div>
+
+                         <div className="pt-6 border-t border-white/10">
+                            <button className="generate-btn w-full py-4 text-lg shadow-xl shadow-primary/30" onClick={() => handleSaveTheme(editName, editConfig, editingTheme.is_default)}>
+                               <Save size={20} /> Deploy Theme Changes
+                            </button>
+                         </div>
+                      </div>
+                   </div>
+
+                   {/* Live Preview Column */}
+                   <div className="w-[340px] shrink-0 sticky top-8">
+                      <div className="glass-panel p-6 bg-black/40 border-primary/30">
+                        <h3 className="section-label text-center mb-6 text-primary tracking-widest uppercase text-xs">Live Canvas Mockup</h3>
+                        
+                        <div className="preview-mobile-frame mx-auto shadow-2xl shadow-primary/10">
+                           {/* The vertical video simulated screen */}
+                           <div className="mock-screen relative overflow-hidden bg-[#111]">
+                              {/* Static background placeholder representing video content */}
+                              <div className="absolute inset-0 bg-gradient-to-br from-[#222] to-[#000] opacity-80" />
+                              <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-48 h-48 bg-primary/5 rounded-full blur-[80px]" />
+                              
+                              {/* Mock Status Bar */}
+                              <div className="absolute top-0 w-full p-2 flex justify-between px-4 opacity-50 z-20">
+                                 <span className="text-[10px] font-bold text-white">9:41</span>
+                                 <div className="flex gap-1">
+                                    <div className="w-3 h-2 bg-white rounded-sm" />
+                                    <div className="w-3 h-2 bg-white rounded-sm" />
+                                 </div>
+                              </div>
+
+                              {/* Hook Title Preview */}
+                              <div 
+                                 className="mock-hook-overlay"
+                                 style={{ 
+                                    backgroundColor: editConfig.titleBgColor, 
+                                    color: editConfig.titleColor,
+                                    // Scale font size for preview: 96 original -> ~24 preview
+                                    fontSize: '18px',
+                                    padding: '8px 12px',
+                                    borderRadius: '4px',
+                                    fontWeight: '900',
+                                    textAlign: 'center',
+                                    position: 'absolute',
+                                    width: '80%',
+                                    left: '10%',
+                                    zIndex: 10,
+                                    transform: 'rotate(-2deg)',
+                                    boxShadow: `0 10px 30px -10px ${editConfig.titleBgColor}80`,
+                                    // Position mapping
+                                    top: editConfig.titlePosition === 'top' ? '15%' : editConfig.titlePosition === 'middle' ? '40%' : '65%'
+                                 }}
+                              >
+                                 VIRAL HOOK SAMPLE
+                              </div>
+
+                              {/* Subtitle Preview */}
+                              <div 
+                                 className="mock-subtitle-overlay"
+                                 style={{ 
+                                    backgroundColor: editConfig.subtitleBgColor, 
+                                    color: editConfig.subtitleColor,
+                                    fontSize: '14px',
+                                    padding: '6px 12px',
+                                    fontWeight: '700',
+                                    textAlign: 'center',
+                                    position: 'absolute',
+                                    bottom: '15%',
+                                    width: '70%',
+                                    left: '15%',
+                                    zIndex: 10,
+                                    // position mapping
+                                    bottom: editConfig.subtitlePosition === 'bottom' ? '15%' : editConfig.subtitlePosition === 'middle' ? '45%' : '75%'
+                                 }}
+                              >
+                                 {editConfig.subtitleStyle === 'karaoke' ? (
+                                    <div className="flex gap-1 justify-center">
+                                       <span style={{ opacity: 0.5 }}>This</span>
+                                       <span style={{ textDecoration: 'underline solid 2px', textUnderlineOffset: '4px' }}>Style</span>
+                                       <span style={{ opacity: 0.5 }}>Progressive</span>
+                                    </div>
+                                 ) : editConfig.subtitleStyle === 'word' ? (
+                                    'TRACKING...'
+                                 ) : (
+                                    <div style={{ transform: 'scale(1.1)', transition: 'all 0.1s ease' }}>POP! EFFECT</div>
+                                 )}
+                              </div>
+                              
+                              {/* Bottom UI Mocks */}
+                              <div className="absolute bottom-4 left-4 flex flex-col gap-3 opacity-80">
+                                 <div className="w-24 h-3 bg-white/20 rounded-full" />
+                                 <div className="w-16 h-3 bg-white/10 rounded-full" />
+                              </div>
+                              <div className="absolute bottom-4 right-4 flex flex-col gap-4 opacity-80">
+                                 <div className="w-8 h-8 rounded-full bg-white/10 border border-white/20" />
+                                 <div className="w-8 h-8 rounded-full bg-white/10 border border-white/20" />
+                                 <div className="w-8 h-8 rounded-full bg-white/10 border border-white/20" />
+                              </div>
+                           </div>
+                        </div>
+                        
+                        <div className="mt-8 bg-error/10 border border-error/20 p-4 rounded-xl flex items-start gap-3">
+                           <Info size={16} className="text-error mt-0.5 shrink-0" />
+                           <p className="text-[11px] text-error/80 leading-relaxed">
+                              Previews are simulated mockups. Final video rendering uses <strong>libass</strong> with BGR color space for ultra-sharp subtitles.
+                           </p>
+                        </div>
+                      </div>
+                   </div>
+                </div>
+             ) : (
+                <div className="flex-1 glass-panel flex flex-col items-center justify-center p-20 text-muted border-dashed border-2 bg-white/[0.02]">
+                   <div className="w-24 h-24 rounded-3xl bg-primary/5 flex items-center justify-center mb-8 border border-primary/10">
+                      <Settings size={48} className="opacity-20 text-primary" />
+                   </div>
+                   <h3 className="text-xl font-bold mb-2">Theme Management Studio</h3>
+                   <p className="max-w-md text-center opacity-60">Select an existing theme from the sidebar or create a new aesthetic to redefine your video output.</p>
+                </div>
+             )}
+          </div>
         ) : view === 'history' ? (
           <div className="history-view glass-panel w-full mt-4">
             <div className="flex justify-between items-center mb-6">

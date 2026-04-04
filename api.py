@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from core.downloader import extract_video_id, get_duration, get_heatmap_data, get_video_context
 from core.logic import get_effective_segments
 from run import proses_satu_clip
-from core.history_db import init_db, add_clip, get_history, update_upload_link, delete_clip, cleanup_stale_data, get_account_sets
+from core.history_db import init_db, add_clip, get_history, update_upload_link, delete_clip, cleanup_stale_data, get_account_sets, add_theme, get_themes, get_theme, delete_theme
 from core.accounts import AccountManager
 from core.instagrapi_utils import challenge_manager
 
@@ -91,7 +91,13 @@ class ProcessRequest(BaseModel):
     whisper_model: str = "tiny"
     add_education_intro: bool = False
     hook_language: str = "en"
+    theme_id: Optional[int] = None
     management_id: Optional[str] = None
+
+class ThemeCreate(BaseModel):
+    name: str
+    config: dict
+    is_default: bool = False
 
 class UploadRequest(BaseModel):
     video_path: str
@@ -106,6 +112,13 @@ class UploadRequest(BaseModel):
 
 def process_segments_background(task_id: str, req: ProcessRequest):
     try:
+        # Load theme config if theme_id is provided
+        theme_config = {}
+        if req.theme_id:
+            theme_row = get_theme(req.theme_id)
+            if theme_row:
+                theme_config = json.loads(theme_row["config_json"])
+        
         video_id = extract_video_id(req.link)
         if not video_id:
             tasks.set(task_id, {"status": "error", "message": "Invalid YouTube link.", "clips": []})
@@ -130,8 +143,7 @@ def process_segments_background(task_id: str, req: ProcessRequest):
             try:
                 result = proses_satu_clip(
                     video_id, item, clip_index, total_duration, 
-                    req.crop_mode, req.use_subtitle, req.whisper_model, req.subtitle_language, 
-                    req.add_education_intro, req.hook_language, video_context
+                    theme_config, video_context
                 )
                 
                 if isinstance(result, tuple) and result[0]:
@@ -514,6 +526,30 @@ async def reset_instagram_session(management_id: str):
     # Also clear from memory
     challenge_manager.remove_client(management_id)
     return {"status": "success", "message": "Instagram session cleared. Try 'Fix IG' for a fresh attempt."}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Theme Endpoints
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.get("/api/themes")
+def list_themes_endpoint():
+    return get_themes()
+
+@app.post("/api/themes")
+def add_theme_endpoint(req: ThemeCreate):
+    try:
+        add_theme(req.name, req.config, 1 if req.is_default else 0)
+        return {"status": "success"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.delete("/api/themes/{theme_id}")
+def delete_theme_endpoint(theme_id: int):
+    try:
+        delete_theme(theme_id)
+        return {"status": "success"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 # Serve clips
 clips_dir = pathlib.Path(__file__).parent.resolve() / "clips"

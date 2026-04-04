@@ -9,13 +9,10 @@ def format_timestamp(seconds):
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
 def format_timestamp_ass(seconds):
-    hours = int(seconds // 3600)
-    minutes = int((seconds % 3600) // 60)
-    secs = seconds % 60
-    # ASS uses centiseconds (1/100th of a sec)
-    return f"{hours}:{minutes:02d}:{secs:05.2f}"
+    from core.style_utils import format_ass_time
+    return format_ass_time(seconds)
 
-def _transcribe_elevenlabs(api_key, video_file, subtitle_file, language_mode):
+def _transcribe_elevenlabs(api_key, video_file, subtitle_file, language_mode, theme_config=None):
     import requests
 
     url = "https://api.elevenlabs.io/v1/speech-to-text"
@@ -55,32 +52,27 @@ def _transcribe_elevenlabs(api_key, video_file, subtitle_file, language_mode):
     if current_chunk:
         chunks.append(current_chunk)
         
+    from core.style_utils import generate_ass_header, generate_kinetic_events
+    
+    style_config = theme_config or {}
+    subtitle_style = style_config.get("subtitleStyle", "popup")
+    
     with open(subtitle_file, "w", encoding="utf-8") as f:
-        # ASS Header
-        f.write("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\n\n")
-        f.write("[V4+ Styles]\n")
-        f.write("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
-        # Primary: Yellow (&H0000FFFF), Secondary: White (&H00FFFFFF), MarginV: 350 (Optimized for mobile visibility)
-        f.write("Style: Default,Arial,60,&H0000FFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,1,2,50,50,350,1\n\n")
-        f.write("[Events]\n")
-        f.write("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+        f.write(generate_ass_header(style_config))
         
+        # Format words for kinetic events
+        word_list = []
         for chunk in chunks:
-            st = chunk[0]["start"]
-            et = chunk[-1]["end"]
-            
-            # Format text as Karaoke
-            elements = []
             for w in chunk:
-                dur_cs = int((w["end"] - w["start"]) * 100)
-                elements.append(f"{{\\kf{dur_cs}}}{w['text'].upper().strip()} ")
-            
-            karaoke_text = "".join(elements).strip()
-            f.write(f"Dialogue: 0,{format_timestamp_ass(st)},{format_timestamp_ass(et)},Default,,0,0,0,,{karaoke_text}\n")
+                word_list.append({"start": w["start"], "end": w["end"], "text": w["text"]})
+        
+        kinetic_events = generate_kinetic_events(word_list, style_name="Default", effect_type=subtitle_style)
+        for ev in kinetic_events:
+            f.write(ev + "\n")
             
     return True, full_text.strip(), 200, None
 
-def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id"):
+def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id", theme_config=None):
     try:
         from dotenv import load_dotenv
         load_dotenv(override=True)
@@ -113,7 +105,7 @@ def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id")
                 key_label = f"Key {i+1}" if i > 0 else "Primary Key"
                 print(f"  -> Trying ElevenLabs API ({key_label})...")
                 try:
-                    success, full_text, status_code, err_detail = _transcribe_elevenlabs(key, video_file, subtitle_file, language_mode)
+                    success, full_text, status_code, err_detail = _transcribe_elevenlabs(key, video_file, subtitle_file, language_mode, theme_config)
                     if success:
                         print(f"  ✅ ElevenLabs transcription complete ({key_label}).")
                         return True, full_text
@@ -165,30 +157,20 @@ def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id")
         if current_chunk:
             chunks.append(current_chunk)
 
+        from core.style_utils import generate_ass_header, generate_kinetic_events
+        style_config = theme_config or {}
+        subtitle_style = style_config.get("subtitleStyle", "popup")
+
         with open(subtitle_file, "w", encoding="utf-8") as f:
-            # ASS Header
-            f.write("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\n\n")
-            f.write("[V4+ Styles]\n")
-            f.write("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
-            # Primary: Yellow (&H0000FFFF), Secondary: White (&H00FFFFFF), MarginV: 400 (Optimized for mobile visibility)
-            f.write("Style: Default,Arial,60,&H0000FFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,1,2,50,50,400,1\n\n")
-            f.write("[Events]\n")
-            f.write("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+            f.write(generate_ass_header(style_config))
             
-            for chunk in chunks:
-                st = chunk[0]["start"]
-                et = chunk[-1]["end"]
-                
-                # Format text as Karaoke
-                elements = []
-                for w in chunk:
-                    dur_cs = int((w["end"] - w["start"]) * 100)
-                    # Whisper words sometimes have leading spaces
-                    word_clean = w['text'].upper().strip()
-                    elements.append(f"{{\\kf{dur_cs}}}{word_clean} ")
-                
-                karaoke_text = "".join(elements).strip()
-                f.write(f"Dialogue: 0,{format_timestamp_ass(st)},{format_timestamp_ass(et)},Default,,0,0,0,,{karaoke_text}\n")
+            word_list = []
+            for w in all_words:
+                 word_list.append({"start": w["start"], "end": w["end"], "text": w["text"]})
+            
+            kinetic_events = generate_kinetic_events(word_list, style_name="Default", effect_type=subtitle_style)
+            for ev in kinetic_events:
+                f.write(ev + "\n")
                 
         return True, full_text.strip()
     except Exception as e:

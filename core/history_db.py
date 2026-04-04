@@ -50,6 +50,39 @@ def init_db():
     if 'management_id' not in columns:
         print("  [DB] Migrating: Adding management_id column to clips_history...")
         cursor.execute("ALTER TABLE clips_history ADD COLUMN management_id TEXT")
+    
+    # Themes table
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS themes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT UNIQUE,
+            config_json TEXT,
+            is_default INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+
+    # Default theme if none exists
+    cursor.execute("SELECT count(*) FROM themes")
+    if cursor.fetchone()[0] == 0:
+        default_config = {
+            "titleColor": "#800000",
+            "titleBgColor": "#FFFF00",
+            "titleFontSize": 96,
+            "titlePosition": "middle",
+            "subtitleStyle": "popup",
+            "subtitleColor": "#00FFFF",
+            "subtitleBgColor": "#000000",
+            "subtitleFontSize": 40,
+            "subtitlePosition": "bottom",
+            "cropMode": "auto_track",
+            "hookLanguage": "en",
+            "subtitleLanguage": "mixed",
+            "whisperModel": "tiny",
+            "voiceId": ""
+        }
+        import json
+        cursor.execute("INSERT INTO themes (name, config_json, is_default) VALUES (?, ?, ?)", ("Default Viral", json.dumps(default_config), 1))
 
     conn.commit()
     conn.close()
@@ -165,5 +198,54 @@ def delete_account_set(management_id):
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
     cursor.execute('DELETE FROM account_sets WHERE management_id = ?', (management_id,))
+    conn.commit()
+    conn.close()
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Theme Management
+# ─────────────────────────────────────────────────────────────────────────────
+
+def add_theme(name, config_dict, is_default=0):
+    import json
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    if is_default:
+        cursor.execute('UPDATE themes SET is_default = 0')
+    cursor.execute('''
+        INSERT OR REPLACE INTO themes (name, config_json, is_default)
+        VALUES (?, ?, ?)
+    ''', (name, json.dumps(config_dict), is_default))
+    conn.commit()
+    conn.close()
+
+def get_themes():
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute('SELECT * FROM themes ORDER BY is_default DESC, name ASC')
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+def get_theme(theme_id_or_name):
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    if isinstance(theme_id_or_name, int) or (isinstance(theme_id_or_name, str) and theme_id_or_name.isdigit()):
+        cursor.execute('SELECT * FROM themes WHERE id = ?', (theme_id_or_name,))
+    else:
+        cursor.execute('SELECT * FROM themes WHERE name = ?', (theme_id_or_name,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+def delete_theme(theme_id):
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute('DELETE FROM themes WHERE id = ? AND is_default = 0', (theme_id,))
     conn.commit()
     conn.close()

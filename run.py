@@ -36,7 +36,15 @@ def check_dependencies():
         print("FFmpeg not found. Please install FFmpeg (with libass enabled if using subtitles).")
         sys.exit(1)
 
-def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default", use_subtitle=False, whisper_model="tiny", subtitle_language="mixed", add_education_intro=False, hook_language="en", video_context=""):
+def proses_satu_clip(video_id, item, index, total_duration, theme_config=None, video_context=""):
+    theme = theme_config or {}
+    crop_mode = theme.get("cropMode", "default")
+    use_subtitle = True # Themed clips usually want subtitles
+    whisper_model = theme.get("whisperModel", "tiny")
+    subtitle_language = theme.get("subtitleLanguage", "mixed")
+    add_education_intro = True # Assume true if theme selected, or we can add a flag
+    hook_language = theme.get("hookLanguage", "en")
+
     start_original = item["start"]
     end_original = item["start"] + item["duration"]
 
@@ -71,7 +79,8 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
                 whisper_model, 
                 temp_file, 
                 subtitle_file,
-                subtitle_language
+                subtitle_language,
+                theme_config=theme
             )
             subtitle_generated = success
 
@@ -94,7 +103,7 @@ def proses_satu_clip(video_id, item, index, total_duration, crop_mode="default",
                 
                 print("  Generating intro video (from cropped clip)...")
                 # source_video_path is now the cropped_file (vertical)
-                intro_video = generate_intro_video(hook_data, index, language=hook_language, source_video_path=cropped_file)
+                intro_video = generate_intro_video(hook_data, index, language=hook_language, source_video_path=cropped_file, theme_config=theme)
             else:
                 print("  Failed to transcribe or empty transcript. Skipping educational intro.")
 
