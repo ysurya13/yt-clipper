@@ -6,3 +6,4 @@ python-dotenv>=1.0.0
 mediapipe>=0.10.0
 opencv-python>=4.8.0
 instagrapi>=2.1.1
+scenedetect[opencv]>=0.6.0

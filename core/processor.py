@@ -127,8 +127,8 @@ def process_video_dynamic_tracking(input_file, output_file):
     - CRF 17, preset slow, tune film, 192k audio.
     """
     print("  Running face detection and tracking logic...")
-    smoothed_x = generate_crop_coordinates(
-        input_file, target_width_ratio=9 / 16, sample_rate=3, window_size=30
+    smoothed_x, smoothed_y = generate_crop_coordinates(
+        input_file, target_width_ratio=9 / 16, sample_rate=2, window_size=30
     )
 
     width, height, fps = _get_video_info(input_file)
@@ -163,27 +163,27 @@ def process_video_dynamic_tracking(input_file, output_file):
     frame_duration = 1.0 / fps
 
     with open(sendcmd_path, "w") as f:
-        for i, cx in enumerate(smoothed_x):
+        for i, (cx, cy) in enumerate(zip(smoothed_x, smoothed_y)):
+            # Horizontal (X)
             x1 = int(cx - crop_w / 2)
-            x2 = x1 + crop_w
-
-            if x1 < 0:
-                x1, x2 = 0, crop_w
-            if x2 > width:
-                x2, x1 = width, width - crop_w
-            x1 = max(0, x1)
+            x1 = max(0, min(x1, width - crop_w))
+            
+            # Vertical (Y)
+            y1 = int(cy - crop_h / 2)
+            y1 = max(0, min(y1, height - crop_h))
 
             t = i * frame_duration
             # sendcmd format: TIME [enter|leave] FILTER CMD VALUE;
             f.write(f"{t:.6f} [enter] crop x {x1};\n")
+            f.write(f"{t:.6f} [enter] crop y {y1};\n")
 
     # Initial crop values (first frame)
-    x1_first = int(smoothed_x[0] - crop_w / 2)
-    x1_first = max(0, min(x1_first, width - crop_w))
+    x1_init = max(0, min(int(smoothed_x[0] - crop_w / 2), width - crop_w))
+    y1_init = max(0, min(int(smoothed_y[0] - crop_h / 2), height - crop_h))
 
     vf = (
         f"sendcmd=f={sendcmd_path},"
-        f"crop={crop_w}:{crop_h}:{x1_first}:0,"
+        f"crop={crop_w}:{crop_h}:{x1_init}:{y1_init},"
         f"scale=720:1280:flags=lanczos,"
         f"{color_grade}"
     )
