@@ -66,7 +66,7 @@ def _transcribe_elevenlabs(api_key, video_file, subtitle_file, language_mode, th
             for w in chunk:
                 word_list.append({"start": w["start"], "end": w["end"], "text": w["text"]})
         
-        kinetic_events = generate_kinetic_events(word_list, style_name="Default", effect_type=subtitle_style)
+        kinetic_events = generate_kinetic_events(word_list, style_name="Default", effect_type=subtitle_style, style_config=style_config)
         for ev in kinetic_events:
             f.write(ev + "\n")
             
@@ -168,7 +168,7 @@ def generate_subtitle(model_size, video_file, subtitle_file, language_mode="id",
             for w in all_words:
                  word_list.append({"start": w["start"], "end": w["end"], "text": w["text"]})
             
-            kinetic_events = generate_kinetic_events(word_list, style_name="Default", effect_type=subtitle_style)
+            kinetic_events = generate_kinetic_events(word_list, style_name="Default", effect_type=subtitle_style, style_config=style_config)
             for ev in kinetic_events:
                 f.write(ev + "\n")
                 

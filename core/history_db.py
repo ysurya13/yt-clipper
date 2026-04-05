@@ -210,13 +210,26 @@ def add_theme(name, config_dict, is_default=0):
     db_path = get_db_path()
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
+    
     if is_default:
         cursor.execute('UPDATE themes SET is_default = 0')
-    cursor.execute('''
-        INSERT OR REPLACE INTO themes (name, config_json, is_default)
-        VALUES (?, ?, ?)
-    ''', (name, json.dumps(config_dict), is_default))
-    theme_id = cursor.lastrowid
+        
+    # Check if exists by name
+    cursor.execute('SELECT id FROM themes WHERE name = ?', (name,))
+    row = cursor.fetchone()
+    
+    if row:
+        theme_id = row[0]
+        cursor.execute('''
+            UPDATE themes SET config_json = ?, is_default = ? WHERE id = ?
+        ''', (json.dumps(config_dict), is_default, theme_id))
+    else:
+        cursor.execute('''
+            INSERT INTO themes (name, config_json, is_default)
+            VALUES (?, ?, ?)
+        ''', (name, json.dumps(config_dict), is_default))
+        theme_id = cursor.lastrowid
+        
     conn.commit()
     conn.close()
     return theme_id

@@ -420,11 +420,18 @@ def _build_ass_subtitles(
         f.write(header)
         
         # Title (Hook)
+        from core.style_utils import get_ass_alignment
+        t_v = style_config.get("titleVertical", "middle")
+        t_h = style_config.get("titleHorizontal", "center")
+        if "titlePosition" in style_config and ("titleVertical" not in style_config):
+             t_v = style_config["titlePosition"]
+        t_align = get_ass_alignment(t_v, t_h)
+        
         end_ass = format_ass_time(duration)
-        f.write(f"Dialogue: 1,0:00:00.00,{end_ass},Title,,0,0,0,,{visual_cue}\n")
+        f.write(f"Dialogue: 1,0:00:00.00,{end_ass},Title,,0,0,0,,{{\\an{t_align}}}{visual_cue}\n")
         
         # Kinetic captions
-        kinetic_events = generate_kinetic_events(word_list, style_name="Kinetic", effect_type=subtitle_style)
+        kinetic_events = generate_kinetic_events(word_list, style_name="Kinetic", effect_type=subtitle_style, style_config=style_config)
         for ev in kinetic_events:
             f.write(ev + "\n")
 

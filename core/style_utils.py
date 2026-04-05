@@ -23,12 +23,20 @@ def get_ass_alignment(vertical, horizontal):
     Maps vertical (top, middle, bottom) and horizontal (left, center, right)
     to ASS alignment codes (1-9).
     """
-    v_map = {"top": 7, "middle": 4, "bottom": 1}
-    h_map = {"left": 0, "center": 1, "right": 2}
-    
-    base = v_map.get(vertical.lower(), 1)
-    offset = h_map.get(horizontal.lower(), 1)
-    return base + offset
+    try:
+        if not vertical or not isinstance(vertical, str):
+            vertical = "bottom"
+        if not horizontal or not isinstance(horizontal, str):
+            horizontal = "center"
+            
+        v_map = {"top": 7, "middle": 4, "bottom": 1}
+        h_map = {"left": 0, "center": 1, "right": 2}
+        
+        base = v_map.get(vertical.lower(), 1)
+        offset = h_map.get(horizontal.lower(), 1)
+        return base + offset
+    except Exception:
+        return 2  # Default to Bottom-Center if anything goes wrong
 
 def generate_ass_header(style_config, style_name="Default"):
     """
@@ -105,11 +113,20 @@ def format_ass_time(seconds):
     cs = total_cs % 100
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
-def generate_kinetic_events(word_list, style_name="Default", effect_type="popup"):
+def generate_kinetic_events(word_list, style_name="Default", effect_type="popup", style_config=None):
     """
     Generates ASS dialogue lines for kinetic text.
     effect_type: 'popup', 'word', or 'karaoke'
     """
+    if not style_config: style_config = {}
+    v = style_config.get("subtitleVertical", "bottom")
+    h = style_config.get("subtitleHorizontal", "center")
+    if "subtitlePosition" in style_config and ("subtitleVertical" not in style_config):
+        v = style_config["subtitlePosition"]
+    
+    alignment = get_ass_alignment(v, h)
+    an_tag = f"{{\\an{alignment}}}"
+    
     events = []
     
     if effect_type == "karaoke":
@@ -137,7 +154,7 @@ def generate_kinetic_events(word_list, style_name="Default", effect_type="popup"
                 dur_cs = max(1, dur_cs)
                 elements.append(f"{{\\kf{dur_cs}}}{w['text'].upper().strip()} ")
             
-            text = "".join(elements).strip()
+            text = f"{an_tag}{''.join(elements).strip()}"
             events.append(f"Dialogue: 0,{st},{et},{style_name},,0,0,0,,{text}")
             
     elif effect_type == "popup":
@@ -145,13 +162,14 @@ def generate_kinetic_events(word_list, style_name="Default", effect_type="popup"
             st = format_ass_time(w["start"])
             et = format_ass_time(w["end"])
             # Popup effect using \t (transform) and \fscx (font scale x) / \fscy (font scale y)
-            text = f"{{\\fscx80\\fscy80\\t(0,100,\\fscx110\\fscy110)\\t(100,200,\\fscx100\\fscy100)}}{w['text'].upper()}"
+            text = f"{{\\an{alignment}\\fscx80\\fscy80\\t(0,100,\\fscx110\\fscy110)\\t(100,200,\\fscx100\\fscy100)}}{w['text'].upper()}"
             events.append(f"Dialogue: 1,{st},{et},{style_name},,0,0,0,,{text}")
             
     else: # 'word' - word by word tracking without animation
         for w in word_list:
             st = format_ass_time(w["start"])
             et = format_ass_time(w["end"])
-            events.append(f"Dialogue: 1,{st},{et},{style_name},,0,0,0,,{w['text'].upper()}")
+            text = f"{an_tag}{w['text'].upper()}"
+            events.append(f"Dialogue: 1,{st},{et},{style_name},,0,0,0,,{text}")
             
     return events
