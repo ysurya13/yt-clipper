@@ -67,6 +67,7 @@ debug_*.py
 client_secret.json
 token.json
 tokens/
+tasks.json
 
 # database
 *.db
