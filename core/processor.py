@@ -117,26 +117,15 @@ def process_video_ffmpeg(input_file, output_file, mode, top_h=960, bot_h=320):
 
 def process_video_dynamic_tracking(input_file, output_file):
     """
-    Applies face-tracked dynamic crop to produce a 9:16 vertical short.
-
-    Quality improvements vs original:
-    - Generates per-frame crop coordinates via tracker, then expresses them
-      as an FFmpeg crop= filter string — avoiding OpenCV decode→re-encode
-      which introduced double-compression artifacts.
-    - Falls back to a pure FFmpeg crop-filter approach for smooth quality.
-    - CRF 17, preset slow, tune film, 192k audio.
+    Applies AI-selected dynamic crop/letterbox to produce a 9:16 vertical short.
+    Uses YOLOv8 + MediaPipe for content-aware framing.
     """
-    print("  Running face detection and tracking logic...")
-    smoothed_x, smoothed_y = generate_crop_coordinates(
+    print("  Running AI-powered tracking and strategy logic...")
+    smoothed_x, smoothed_y, smoothed_w, smoothed_h = generate_crop_coordinates(
         input_file, target_width_ratio=9 / 16, sample_rate=2, window_size=30
     )
 
     width, height, fps = _get_video_info(input_file)
-
-    # Determine crop dimensions from actual source
-    crop_w = int(height * 9 / 16)
-    crop_w = min(crop_w, width)
-    crop_h = height
 
     # ── Strategy: build a cropdetect-style expression using sendcmd ──────────
     # We write one FFmpeg "sendcmd" command per frame that overrides the crop
@@ -159,32 +148,51 @@ def process_video_dynamic_tracking(input_file, output_file):
     # then encode a per-frame crop script.  But writing thousands of sendcmd
     # lines can be slow for long clips.  For clips ≤60s this is fine.
 
+    # ── FIXED ASPECT RATIO STRATEGY ──
+    # We pad the source to the target ratio early, making the "canvas" 9:16.
+    # Any crop taken from this canvas will then naturally be 9:16, avoiding stretching.
+    target_width_ratio = 9 / 16
+    padded_w = max(width, int(height * target_width_ratio))
+    padded_h = max(height, int(width / target_width_ratio))
+    pad_x = (padded_w - width) // 2
+    pad_y = (padded_h - height) // 2
+
     sendcmd_path = input_file + "_track.txt"
     frame_duration = 1.0 / fps
 
     with open(sendcmd_path, "w") as f:
-        for i, (cx, cy) in enumerate(zip(smoothed_x, smoothed_y)):
-            # Horizontal (X)
-            x1 = int(cx - crop_w / 2)
-            x1 = max(0, min(x1, width - crop_w))
+        for i, (cx, cy, cw, ch) in enumerate(zip(smoothed_x, smoothed_y, smoothed_w, smoothed_h)):
+            # Adjust tracker coordinates to the new padded canvas
+            x1 = int(cx + pad_x - cw / 2)
+            y1 = int(cy + pad_y - ch / 2)
             
-            # Vertical (Y)
-            y1 = int(cy - crop_h / 2)
-            y1 = max(0, min(y1, height - crop_h))
+            # Clip to padded dimensions
+            x1 = max(0, min(x1, padded_w - cw))
+            y1 = max(0, min(y1, padded_h - ch))
 
             t = i * frame_duration
-            # sendcmd format: TIME [enter|leave] FILTER CMD VALUE;
             f.write(f"{t:.6f} [enter] crop x {x1};\n")
             f.write(f"{t:.6f} [enter] crop y {y1};\n")
+            f.write(f"{t:.6f} [enter] crop w {cw};\n")
+            f.write(f"{t:.6f} [enter] crop h {ch};\n")
 
-    # Initial crop values (first frame)
-    x1_init = max(0, min(int(smoothed_x[0] - crop_w / 2), width - crop_w))
-    y1_init = max(0, min(int(smoothed_y[0] - crop_h / 2), height - crop_h))
+    # Initial crop values
+    cw_init = smoothed_w[0]
+    ch_init = smoothed_h[0]
+    x1_init = max(0, min(int(smoothed_x[0] + pad_x - cw_init / 2), padded_w - cw_init))
+    y1_init = max(0, min(int(smoothed_y[0] + pad_y - ch_init / 2), padded_h - ch_init))
 
+    # Improved Filter Chain
     vf = (
         f"sendcmd=f={sendcmd_path},"
-        f"crop={crop_w}:{crop_h}:{x1_init}:{y1_init},"
+        # 1. Pad to target AR (normalized canvas)
+        f"pad='max(iw,ih*{target_width_ratio})':'max(ih,iw/{target_width_ratio})':(ow-iw)/2:(oh-ih)/2:black,"
+        # 2. Crop a 9:16 window (all crops are now 9:16)
+        f"crop=w=iw:h=ih:x=0:y=0,"
+        # 3. Simple scale to final size (no stretch possible)
         f"scale=720:1280:flags=lanczos,"
+        f"setsar=1,"
+        f"setdar=9/16,"
         f"{color_grade}"
     )
 
