@@ -609,10 +609,39 @@ def refine_segments_semantically(
     if content:
         try:
             data = json.loads(content)
+            # Use specific key "segments" if it exists, otherwise fallback to any lists
             refined = data.get("segments", data.get("clips", data.get("shorts", data)))
             if isinstance(refined, list):
-                refined.sort(key=lambda x: x.get("score", 0), reverse=True)
-                return refined
+                sanitized = []
+                # Helper to convert "00:01:23" or similar into float seconds
+                def to_float(val):
+                    if isinstance(val, (int, float)): return float(val)
+                    if not isinstance(val, str): return 0.0
+                    if ":" in val:
+                        parts = val.split(":")
+                        try:
+                            if len(parts) == 2: return int(parts[0])*60 + float(parts[1])
+                            if len(parts) == 3: return int(parts[0])*3600 + int(parts[1])*60 + float(parts[2])
+                        except: return 0.0
+                    try: return float(val)
+                    except: return 0.0
+
+                for item in refined:
+                    if not isinstance(item, dict): continue
+                    # Handle both 'start' and 'start_time' keys
+                    s = to_float(item.get("start", item.get("start_time", 0)))
+                    d = to_float(item.get("duration", 60))
+                    sc = to_float(item.get("score", 0.5))
+                    
+                    sanitized.append({
+                        "start": s,
+                        "duration": d,
+                        "score": sc,
+                        "topic_summary": item.get("topic_summary", "")
+                    })
+                
+                sanitized.sort(key=lambda x: x.get("score", 0), reverse=True)
+                return sanitized
         except Exception as e:
             print(f"Error refining segments AI: {e}")
 

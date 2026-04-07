@@ -84,6 +84,29 @@ def init_db():
         import json
         cursor.execute("INSERT INTO themes (name, config_json, is_default) VALUES (?, ?, ?)", ("Default Viral", json.dumps(default_config), 1))
 
+    # Discovery management tables
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS video_discovery (
+            video_id TEXT PRIMARY KEY,
+            title TEXT,
+            last_discovered DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS discovered_segments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            video_id TEXT,
+            start_time FLOAT,
+            duration FLOAT,
+            score FLOAT,
+            topic_summary TEXT,
+            status TEXT DEFAULT 'pending', -- pending, clipped, uploaded_yt, uploaded_ig, failed
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (video_id) REFERENCES video_discovery(video_id)
+        )
+    ''')
+
     conn.commit()
     conn.close()
 
@@ -262,5 +285,71 @@ def delete_theme(theme_id):
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
     cursor.execute('DELETE FROM themes WHERE id = ? AND is_default = 0', (theme_id,))
+    conn.commit()
+    conn.close()
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Discovery Management
+# ─────────────────────────────────────────────────────────────────────────────
+
+def save_discovery_results(video_id, title, segments):
+    """
+    Save or update discovery results for a video.
+    """
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    try:
+        cursor.execute("INSERT OR REPLACE INTO video_discovery (video_id, title, last_discovered) VALUES (?, ?, CURRENT_TIMESTAMP)", (video_id, title))
+        
+        # Fresh discovery: Clear old segments and add new ones
+        cursor.execute("DELETE FROM discovered_segments WHERE video_id = ?", (video_id,))
+        
+        for seg in segments:
+            cursor.execute('''
+                INSERT INTO discovered_segments (video_id, start_time, duration, score, topic_summary)
+                VALUES (?, ?, ?, ?, ?)
+            ''', (video_id, seg.get('start'), seg.get('duration'), seg.get('score', 0.5), seg.get('topic_summary', '')))
+        conn.commit()
+    finally:
+        conn.close()
+
+def get_discovery_results(video_id):
+    """
+    Fetch cached discovery segments for a video.
+    """
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT id, video_id, start_time AS start, duration, score, topic_summary, status, created_at 
+        FROM discovered_segments 
+        WHERE video_id = ? 
+        ORDER BY score DESC, start_time ASC
+    ''', (video_id,))
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+def update_segment_status(segment_id, status):
+    """
+    Update the status of a specific segment (e.g. 'clipped').
+    """
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute('UPDATE discovered_segments SET status = ? WHERE id = ?', (status, segment_id))
+    conn.commit()
+    conn.close()
+
+def delete_segment(segment_id):
+    """
+    Delete a specific discovery segment.
+    """
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    cursor.execute('DELETE FROM discovered_segments WHERE id = ?', (segment_id,))
     conn.commit()
     conn.close()

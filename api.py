@@ -12,7 +12,11 @@ from fastapi.staticfiles import StaticFiles
 from core.downloader import extract_video_id, get_duration, get_heatmap_data, get_video_context
 from core.logic import get_effective_segments
 from run import proses_satu_clip
-from core.history_db import init_db, add_clip, get_history, update_upload_link, delete_clip, cleanup_stale_data, get_account_sets, add_theme, get_themes, get_theme, delete_theme
+from core.history_db import (
+    init_db, add_clip, get_history, update_upload_link, delete_clip, 
+    cleanup_stale_data, get_account_sets, add_theme, get_themes, 
+    get_theme, delete_theme, get_discovery_results, update_segment_status, delete_segment
+)
 from core.accounts import AccountManager
 from core.instagrapi_utils import challenge_manager
 
@@ -78,9 +82,11 @@ class AnalyzeRequest(BaseModel):
     link: str
 
 class VideoSegment(BaseModel):
+    id: Optional[int] = None
     start: float
     duration: float
     score: float
+    topic_summary: Optional[str] = None
 
 class ProcessRequest(BaseModel):
     link: str
@@ -162,11 +168,17 @@ def process_segments_background(task_id: str, req: ProcessRequest):
                         caption=meta.get("caption", "#shorts"),
                         management_id=req.management_id
                     )
+                    if segment.id:
+                        update_segment_status(segment.id, "clipped")
                     tasks.set(task_id, {"status": "processing", "message": f"Clip {idx}/{total_clips} done", "clips": generated_clips})
                 else:
+                    if segment.id:
+                        update_segment_status(segment.id, "failed")
                     failed_clips.append(idx)
             except Exception as e:
                 print(f"❌ Clip {idx} failed: {e}")
+                if segment.id:
+                    update_segment_status(segment.id, "failed")
                 failed_clips.append(idx)
         
         if not generated_clips:
@@ -202,10 +214,28 @@ async def analyze_video(req: AnalyzeRequest):
         raise HTTPException(status_code=404, detail="No segments could be identified for this video.")
         
     return {
-        "segments": segments[:10],
+        "segments": segments,
         "is_fallback": is_fallback,
         "fallback_type": fallback_type
     }
+
+@app.get("/api/discovery/{video_id}")
+async def get_discovery_endpoint(video_id: str):
+    results = get_discovery_results(video_id)
+    if not results:
+        # Fallback: analyze if not in cache (alternative to the frontend calling Analyze)
+        raise HTTPException(status_code=404, detail="No discovery results for this video.")
+    return results
+
+@app.delete("/api/discovery/segment/{segment_id}")
+async def delete_discovery_segment_endpoint(segment_id: int):
+    delete_segment(segment_id)
+    return {"status": "success"}
+
+@app.post("/api/discovery/segment/{segment_id}/status")
+async def update_segment_status_endpoint(segment_id: int, status: str):
+    update_segment_status(segment_id, status)
+    return {"status": "success"}
 
 @app.post("/api/process")
 async def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks):
