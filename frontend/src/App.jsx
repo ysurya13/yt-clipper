@@ -1623,7 +1623,7 @@ function App() {
               </div>
             </div>
 
-            <div className="account-stats-banner">
+            <div className="account-stats-banner mb-16">
               <div className="stat-card">
                 <span className="stat-label">Active Niches</span>
                 <span className="stat-value">{accountSets.length}</span>
@@ -1765,12 +1765,13 @@ function App() {
             {/* Add Niche Modal */}
             {showAddNiche && (
               <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
-                <div className="glass-panel max-w-2xl w-full p-10 border-primary/20 relative shadow-2xl">
+                <div className="glass-panel max-w-2xl w-full p-12 border-primary/20 relative shadow-2xl animate-fade-in overflow-hidden">
                   <button
                     onClick={() => setShowAddNiche(false)}
-                    className="absolute top-6 right-6 p-2 text-muted hover:text-white hover:bg-white/10 rounded-full transition-all"
+                    className="modal-close-btn"
+                    title="Close"
                   >
-                    <X size={24} />
+                    <X size={20} />
                   </button>
 
                   <div className="mb-8">
