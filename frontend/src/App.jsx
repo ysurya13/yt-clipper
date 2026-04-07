@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw, Plus, Save, Edit3, Cpu, Info, Menu } from 'lucide-react'
+import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw, Plus, Save, Edit3, Cpu, Info, Menu, Filter } from 'lucide-react'
 import './index.css'
 
 function App() {
@@ -20,6 +20,7 @@ function App() {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [editName, setEditName] = useState('')
   const [history, setHistory] = useState([])
+  const [filteredHistory, setFilteredHistory] = useState([])
   const [loadingHistory, setLoadingHistory] = useState(false)
   const [message, setMessage] = useState('')
   const [availableSegments, setAvailableSegments] = useState([])
@@ -56,6 +57,25 @@ function App() {
   const [geminiPrompt, setGeminiPrompt] = useState('')
   const [geminiPasteText, setGeminiPasteText] = useState('')
   const [fetchingPrompt, setFetchingPrompt] = useState(false)
+  
+  // History Filter States
+  const [filterNiche, setFilterNiche] = useState('all')
+  const [filterStatus, setFilterStatus] = useState('all')
+  const [filterSearch, setFilterSearch] = useState('')
+  const [showHistorySearch, setShowHistorySearch] = useState(false)
+  const [showHistoryFilters, setShowHistoryFilters] = useState(true)
+  const [sortBy, setSortBy] = useState('newest')
+
+  const formatLocalTime = (utcString) => {
+    if (!utcString) return { date: '-', time: '-' }
+    // Convert SQLite YYYY-MM-DD HH:MM:SS to ISO YYYY-MM-DDTHH:MM:SSZ
+    const isoStr = utcString.replace(' ', 'T') + 'Z'
+    const date = new Date(isoStr)
+    return {
+      date: date.toLocaleDateString(),
+      time: date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    }
+  }
 
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60)
@@ -200,6 +220,46 @@ function App() {
       setLoadingHistory(false)
     }
   }
+
+  useEffect(() => {
+    let filtered = [...history]
+    
+    // Niche filter
+    if (filterNiche !== 'all') {
+      filtered = filtered.filter(item => item.management_id === filterNiche)
+    }
+    
+    // Status filter
+    if (filterStatus !== 'all') {
+      filtered = filtered.filter(item => {
+        const isYtUploaded = !!item.upload_link
+        const isIgUploaded = !!item.upload_link_ig
+        if (filterStatus === 'yt-uploaded') return isYtUploaded
+        if (filterStatus === 'yt-pending') return !isYtUploaded
+        if (filterStatus === 'ig-uploaded') return isIgUploaded
+        if (filterStatus === 'ig-pending') return !isIgUploaded
+        return true
+      })
+    }
+    
+    // Search filter
+    if (filterSearch) {
+      const q = filterSearch.toLowerCase()
+      filtered = filtered.filter(item => 
+        item.title.toLowerCase().includes(q) || 
+        item.caption.toLowerCase().includes(q)
+      )
+    }
+    
+    // Sort
+    filtered.sort((a, b) => {
+      const dateA = new Date(a.created_at.replace(' ', 'T') + 'Z')
+      const dateB = new Date(b.created_at.replace(' ', 'T') + 'Z')
+      return sortBy === 'newest' ? dateB - dateA : dateA - dateB
+    })
+    
+    setFilteredHistory(filtered)
+  }, [history, filterNiche, filterStatus, filterSearch, sortBy])
 
   const handleDeleteHistory = async (id) => {
     if (!confirm('Are you sure you want to delete this clip and its file?')) return
@@ -982,9 +1042,9 @@ function App() {
             </div>
           </>
         ) : view === 'customization' ? (
-          <div className="customization-view w-full mt-4 flex gap-6 min-h-[700px] items-start">
+          <div className="customization-view w-full mt-4 flex gap-16 min-h-[700px] items-start">
              {/* Sidebar: Theme List */}
-             <div className="glass-panel w-72 shrink-0 flex flex-col items-start gap-4 p-6 self-stretch">
+             <div className="glass-panel w-40p shrink-0 flex flex-col items-start gap-4 p-6 self-stretch">
                 <h2 className="panel-title mb-2 flex items-center gap-2"><Menu size={20} /> Themes</h2>
                 <div className="flex flex-col w-full gap-2 overflow-y-auto max-h-[500px] custom-scrollbar">
                    {themes.map(t => (
@@ -1005,7 +1065,7 @@ function App() {
 
              {/* Main: Editor & Preview */}
              {editingTheme ? (
-                <div className="flex-1 flex gap-6 items-start">
+                <div className="flex-1 w-60p flex gap-12 items-start">
                    {/* Editor Form */}
                    <div className="glass-panel flex-1 p-8">
                       <div className="flex justify-between items-center mb-10">
@@ -1301,7 +1361,7 @@ function App() {
                    </div>
                 </div>
              ) : (
-                <div className="flex-1 glass-panel flex flex-col items-center justify-center p-20 text-muted border-dashed border-2 bg-white/[0.02]">
+                <div className="flex-1 w-60p glass-panel flex flex-col items-center justify-center p-20 text-muted border-dashed border-2 bg-white/[0.02]">
                    <div className="w-24 h-24 rounded-3xl bg-primary/5 flex items-center justify-center mb-8 border border-primary/10">
                       <Settings size={48} className="opacity-20 text-primary" />
                    </div>
@@ -1317,10 +1377,85 @@ function App() {
                 <h2 className="panel-title mb-0"><History size={20} /> Clip History</h2>
                 <p className="text-muted text-sm">Managed data and stale content (older than 7 days)</p>
               </div>
-              <button className="cleanup-btn" onClick={handleCleanup}>
-                <Clock size={16} /> Cleanup Stale Data
-              </button>
+              <div className="flex items-center gap-3">
+                <button 
+                  className={`tbl-btn ${showHistoryFilters ? 'tbl-btn-retry' : ''}`}
+                  onClick={() => setShowHistoryFilters(!showHistoryFilters)}
+                  title="Toggle Controls"
+                >
+                  <Filter size={16} /> {showHistoryFilters ? 'Hide Controls' : 'Show Controls'}
+                </button>
+                <button className="cleanup-btn" onClick={handleCleanup}>
+                  <Clock size={16} /> Cleanup Stale Data
+                </button>
+              </div>
             </div>
+
+            {showHistoryFilters && (
+              <div className="history-filters-bar animate-fade-in flex flex-row flex-wrap justify-between items-center gap-10 mb-8 p-10 glass-panel bg-white/5 border-white/10 rounded-2xl">
+              <div className="flex items-center gap-4">
+                <div className="flex items-center gap-2 mr-4">
+                  <Filter size={18} className="text-primary" />
+                  <span className="text-xs font-bold uppercase tracking-widest opacity-60">Control:</span>
+                </div>
+                
+                <select 
+                  className="filter-select"
+                  value={filterNiche}
+                  onChange={e => setFilterNiche(e.target.value)}
+                >
+                  <option value="all">All Niches</option>
+                  {[...new Set(history.map(h => h.management_id).filter(Boolean))].map(n => (
+                    <option key={n} value={n}>{n.toUpperCase()}</option>
+                  ))}
+                </select>
+
+                <select 
+                  className="filter-select"
+                  value={filterStatus}
+                  onChange={e => setFilterStatus(e.target.value)}
+                >
+                  <option value="all">All Upload Status</option>
+                  <option value="yt-uploaded">YouTube: Uploaded</option>
+                  <option value="yt-pending">YouTube: Pending</option>
+                  <option value="ig-uploaded">Instagram: Uploaded</option>
+                  <option value="ig-pending">Instagram: Pending</option>
+                </select>
+
+                <select 
+                  className="filter-select"
+                  value={sortBy}
+                  onChange={e => setSortBy(e.target.value)}
+                >
+                  <option value="newest">Newest First</option>
+                  <option value="oldest">Oldest First</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-3">
+                {showHistorySearch && (
+                  <div className="relative animate-fade-in" style={{ minWidth: '300px' }}>
+                    <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" />
+                    <input 
+                      type="text" 
+                      placeholder="Search titles or captions..."
+                      className="filter-input pl-11 w-full"
+                      value={filterSearch}
+                      onChange={e => setFilterSearch(e.target.value)}
+                      autoFocus
+                    />
+                  </div>
+                )}
+                <button 
+                  className={`search-toggle-btn ${showHistorySearch ? 'active' : ''}`}
+                  onClick={() => setShowHistorySearch(!showHistorySearch)}
+                  title="Toggle Search"
+                >
+                  {showHistorySearch ? <X size={20} /> : <Search size={20} />}
+                </button>
+              </div>
+            </div>
+            )}
 
             {loadingHistory ? (
               <div className="w-full flex items-center justify-center p-20">
@@ -1344,12 +1479,14 @@ function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {history.map((item) => {
+                    {filteredHistory.map((item) => {
                       const vidUrl = `/clips/${item.clip_filename}`
                       const status = uploadStatus[vidUrl]
                       const isUploading = status === 'uploading'
                       const isLive = item.upload_link || (status?.startsWith('http') ? status : null)
                       const isFailed = status === 'failed'
+                      
+                      const localTime = formatLocalTime(item.created_at)
 
                       return (
                         <tr key={item.id} className="clip-row">
@@ -1393,8 +1530,8 @@ function App() {
                           </td>
                           <td className="clip-td-time">
                             <div className="flex flex-col">
-                              <span className="text-sm font-medium">{new Date(item.created_at).toLocaleDateString()}</span>
-                              <span className="text-xs text-muted">{new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              <span className="text-sm font-medium">{localTime.date}</span>
+                              <span className="text-xs text-muted">{localTime.time}</span>
                             </div>
                           </td>
                           <td className="clip-td-action-cell">
