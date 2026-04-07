@@ -112,6 +112,9 @@ class UploadRequest(BaseModel):
     visibility: str = "private"
     management_id: Optional[str] = None
 
+class NicheRenameRequest(BaseModel):
+    new_id: str
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Background Worker
 # ─────────────────────────────────────────────────────────────────────────────
@@ -143,13 +146,20 @@ def process_segments_background(task_id: str, req: ProcessRequest):
         for idx, segment in enumerate(req.segments, start=1):
             tasks.set(task_id, {"status": "processing", "message": f"Processing clip {idx} of {total_clips}...", "clips": generated_clips})
             
-            clip_index = str(uuid.uuid4())[:6]
-            item = {"start": segment.start, "duration": segment.duration, "score": segment.score}
+            item = {
+                "start": segment.start, 
+                "duration": segment.duration, 
+                "score": segment.score,
+                "topic_summary": segment.topic_summary
+            }
+            
+            # Use specific topic summary via the new explicit topic_summary parameter
+            topic_summary = segment.topic_summary or ""
             
             try:
                 result = proses_satu_clip(
                     video_id, item, clip_index, total_duration, 
-                    theme_config, video_context
+                    theme_config, video_context, topic_summary
                 )
                 
                 if isinstance(result, tuple) and result[0]:
@@ -244,6 +254,91 @@ async def start_processing(req: ProcessRequest, background_tasks: BackgroundTask
     tasks.set(task_id, {"status": "starting", "message": "Initializing...", "clips": []})
     background_tasks.add_task(process_segments_background, task_id, req)
     return {"task_id": task_id}
+
+@app.get("/api/gemini/prompt")
+async def get_gemini_prompt_endpoint(link: str):
+    video_id = extract_video_id(link)
+    if not video_id:
+        raise HTTPException(status_code=400, detail="Invalid YouTube link")
+    
+    # 1. Try to get heatmap to assist Gemini
+    heatmap = get_heatmap_data(video_id, min_score=0.10) # Lower score to give more context
+    heatmap_str = ""
+    if heatmap:
+        heatmap_str = "For context, here are the replay/heatmap spikes (highest engagement points):\n"
+        for h in heatmap[:5]:
+             heatmap_str += f"- Peak at {int(h['start'])}s with engagement score {round(h['score'], 2)}\n"
+        heatmap_str += "\n"
+
+    prompt = (
+        "You are a viral YouTube Shorts and TikTok strategist. I want to clip this video into viral segments.\n"
+        f"Video URL: {link}\n\n"
+        f"{heatmap_str}"
+        "Task:\n"
+        "1. Identify 5-10 interesting, educational, or highly engaging segments (30-90s each).\n"
+        "2. Ensure each segment has a strong 'hook' at the start and a satisfying conclusion.\n"
+        "3. Provide the results in ONLY a raw JSON array of objects. DO NOT add conversational text.\n"
+        "4. Keys for each object: 'start' (timestamp in MM:SS or seconds), 'duration' (seconds), 'score' (0-1.0), 'topic_summary' (short text).\n\n"
+        "Example Format:\n"
+        "[\n"
+        "  {\"start\": \"01:23\", \"duration\": 45, \"score\": 0.95, \"topic_summary\": \"The shocking truth about...\"}\n"
+        "]"
+    )
+    return {"prompt": prompt}
+
+@app.post("/api/gemini/parse")
+async def parse_gemini_endpoint(data: dict):
+    text = data.get("text", "")
+    if not text:
+        raise HTTPException(status_code=400, detail="Empty text provided")
+    
+    # Try to extract JSON from markdown if exists
+    import re
+    json_match = re.search(r'\[\s*\{.*\}\s*\]', text, re.DOTALL)
+    if not json_match:
+        # Fallback to looking for anything [ ... ]
+        json_match = re.search(r'\[.*\]', text, re.DOTALL)
+        
+    if not json_match:
+        raise HTTPException(status_code=400, detail="Could not find a valid JSON list in the pasted text.")
+    
+    raw_json = json_match.group(0)
+    try:
+        segments = json.loads(raw_json)
+        # Normalize timestamps using our existing utility logic
+        from core.educational import refine_segments_semantically
+        # We can hijack the 'sanitized' logic from a helper if we refactored it, 
+        # but for now we'll do it manually here or use a dummy refine call.
+        
+        # Manually normalize since refine_segments_semantically is an 'AI-caller'
+        def to_float(val):
+            if isinstance(val, (int, float)): return float(val)
+            if not isinstance(val, str): return 0.0
+            if ":" in val:
+                parts = val.split(":")
+                try:
+                    if len(parts) == 2: return int(parts[0])*60 + float(parts[1])
+                    if len(parts) == 3: return int(parts[0])*3600 + int(parts[1])*60 + float(parts[2])
+                except: return 0.0
+            try: return float(val)
+            except: return 0.0
+
+        sanitized = []
+        for s in segments:
+            if not isinstance(s, dict): continue
+            start = to_float(s.get("start", s.get("start_time", 0)))
+            dur = to_float(s.get("duration", 60))
+            score = to_float(s.get("score", 0.5))
+            sanitized.append({
+                "start": start,
+                "duration": dur,
+                "score": score,
+                "topic_summary": s.get("topic_summary", "Manual Spike")
+            })
+        
+        return {"segments": sanitized}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"JSON parsing failed: {str(e)}")
 
 @app.get("/api/status/{task_id}")
 async def get_status(task_id: str):
@@ -382,6 +477,14 @@ async def delete_account_endpoint(management_id: str):
     if success:
         return {"status": "success", "message": f"Niche '{management_id}' deleted."}
     raise HTTPException(status_code=404, detail="Niche not found")
+
+@app.put("/api/accounts/{management_id}")
+async def rename_account_endpoint(management_id: str, req: NicheRenameRequest):
+    try:
+        AccountManager.rename_niche(management_id, req.new_id)
+        return {"status": "success", "message": f"Niche '{management_id}' renamed to '{req.new_id}'."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Instagram Challenge Resolver

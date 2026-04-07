@@ -36,7 +36,7 @@ def check_dependencies():
         print("FFmpeg not found. Please install FFmpeg (with libass enabled if using subtitles).")
         sys.exit(1)
 
-def proses_satu_clip(video_id, item, index, total_duration, theme_config=None, video_context=""):
+def proses_satu_clip(video_id, item, index, total_duration, theme_config=None, video_context="", topic_summary=""):
     theme = theme_config or {}
     crop_mode = theme.get("cropMode", "default")
     use_subtitle = True # Themed clips usually want subtitles
@@ -98,7 +98,7 @@ def proses_satu_clip(video_id, item, index, total_duration, theme_config=None, v
             from core.educational import generate_educational_hook, generate_intro_video
             if subtitle_generated and transcribed_text.strip():
                 print("  Generating educational hook...")
-                hook_data = generate_educational_hook(transcribed_text, language=hook_language, video_context=video_context)
+                hook_data = generate_educational_hook(transcribed_text, language=hook_language, video_context=video_context, topic_summary=topic_summary)
                 print(f"  Generated hook: '{hook_data}'")
                 
                 print("  Generating intro video (from cropped clip)...")
@@ -134,7 +134,7 @@ def proses_satu_clip(video_id, item, index, total_duration, theme_config=None, v
         # Generate AI metadata first so we can name the file after the title
         try:
             from core.educational import generate_social_media_metadata
-            meta = generate_social_media_metadata(transcribed_text, language=hook_language, video_context=video_context)
+            meta = generate_social_media_metadata(transcribed_text, language=hook_language, video_context=video_context, topic_summary=topic_summary)
         except Exception as e:
             print(f"Error generating metadata: {e}")
             meta = {"title": f"Clip {index}", "caption": "#shorts"}
@@ -235,7 +235,7 @@ def main():
             break
 
         topic_summary = item.get("topic_summary", "")
-        if proses_satu_clip(video_id, item, success_count + 1, total_duration, crop_mode, use_subtitle, add_education_intro=add_education_intro, hook_language=hook_language, video_context=f"{video_context}\n\nClip Topic: {topic_summary}" if topic_summary else video_context):
+        if proses_satu_clip(video_id, item, success_count + 1, total_duration, crop_mode, use_subtitle, add_education_intro=add_education_intro, hook_language=hook_language, video_context=video_context, topic_summary=topic_summary):
             success_count += 1
 
     print(f"\nFinished processing. {success_count} clip(s) saved to '{OUTPUT_DIR}'.")

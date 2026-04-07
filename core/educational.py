@@ -52,36 +52,40 @@ def _call_ai(prompt: str, response_format: str = None, max_tokens: int = 400, te
     return None
 
 
-def generate_social_media_metadata(transcript: str, language: str = "en", video_context: str = "") -> dict:
-    """Generate viral Title and Caption based on the transcript using OpenAI/DeepSeek."""
+def generate_social_media_metadata(transcript: str, language: str = "en", video_context: str = "", topic_summary: str = "") -> dict:
+    """Generate viral Title and Caption based on the transcript and specific topic summary."""
     fallback = {
         "title": "Viral Hook!" if language == "en" else "Video Viral!",
         "caption": "Check out this amazing short! #shorts #viral" if language == "en" else "Tonton video singkat ini! #shorts #viral"
     }
 
-    if not (transcript.strip() or video_context.strip()):
+    if not (transcript.strip() or video_context.strip() or topic_summary.strip()):
         return fallback
 
     if language == "id":
         prompt = (
-            "Anda adalah ahli strategi konten TikTok dan Instagram Reels. Bacalah konteks video asli dan transkrip di bawah.\n\n"
+            "Anda adalah ahli strategi konten TikTok dan Instagram Reels. Bacalah konteks video, transkrip klip, dan rangkuman topik di bawah.\n\n"
             "Tugas: Buat Judul dan Caption yang sangat menarik.\n"
-            "1. 'title': Judul clickbait berkelas (Maks 10 kata) + 1-2 hashtag relevan. JANGAN GUNAKAN KATA 'TITLE'.\n"
-            "2. 'caption': Deskripsi singkat yang membangun rasa ingin tahu + 3-5 hashtag.\n\n"
-            "Gunakan info spesifik dari konteks video agar relevan. JANGAN memberikan jawaban umum.\n\n"
-            f"Konteks Video Asli (Penting untuk Akurasi):\n{video_context}\n\n"
-            f"Transkrip Cuplikan:\n{transcript}\n\n"
+            "Strategi: Utamakan 'Topic Summary' sebagai inti dari apa yang dibahas dalam klip ini.\n"
+            "1. 'title': Judul clickbait berkelas (Maks 10 kata) + 1-2 hashtag relevan. Soroti hal paling menarik dari Topik Klip. JANGAN GUNAKAN KATA 'TITLE'.\n"
+            "2. 'caption': Deskripsi singkat yang membangun rasa ingin tahu berdasarkan Topik Klip tersebut + 3-5 hashtag.\n\n"
+            "Gunakan info spesifik agar relevan. JANGAN memberikan jawaban umum.\n\n"
+            f"Topik Klip (UTAMA):\n{topic_summary}\n\n"
+            f"Konteks Video Asli (Latar Belakang):\n{video_context}\n\n"
+            f"Transkrip Cuplikan (Detail):\n{transcript}\n\n"
             "Keluarkan respons dalam format JSON murni: { \"title\": \"...\", \"caption\": \"...\" }"
         )
     else:
         prompt = (
-            "You are a professional Social Media Content Strategist. Analyze the video context and transcript below.\n\n"
+            "You are a professional Social Media Content Strategist. Analyze the video context, transcript, and clip topic below.\n\n"
             "Task: Generate a viral Title and Caption.\n"
-            "1. 'title': A high-engagement, click-worthy title (Max 10 words) including 1-2 hashtags. DO NOT USE THE WORD 'TITLE' AS THE TITLE.\n"
-            "2. 'caption': A curiosity-driven description based on the specific content + 3-5 hashtags.\n\n"
-            "Be hyper-specific to the entities mentioned in the context. Avoid generic responses.\n\n"
-            f"Original Video Context (Use for accuracy):\n{video_context}\n\n"
-            f"Clip Transcript:\n{transcript}\n\n"
+            "Strategy: Prioritize the 'Topic Summary' as the core essence of this specific clip.\n"
+            "1. 'title': A high-engagement, click-worthy title (Max 10 words) including 1-2 hashtags. Focus on the value identified in the Clip Topic. DO NOT USE THE WORD 'TITLE'.\n"
+            "2. 'caption': A curiosity-driven description based on the specific Clip Topic content + 3-5 hashtags.\n\n"
+            "Be hyper-specific. Avoid generic responses.\n\n"
+            f"Clip Topic (PRIMARY FOCUS):\n{topic_summary}\n\n"
+            f"Original Video Context (Background):\n{video_context}\n\n"
+            f"Clip Transcript (Details):\n{transcript}\n\n"
             "Output the response in strict JSON format: { \"title\": \"...\", \"caption\": \"...\" }"
         )
 
@@ -110,8 +114,8 @@ def generate_social_media_metadata(transcript: str, language: str = "en", video_
     return fallback
 
 
-def generate_educational_hook(transcript: str, language: str = "en", video_context: str = "") -> dict:
-    """Generate a Curiosity-driven hook (Visual Cue + TTS Script) using AI."""
+def generate_educational_hook(transcript: str, language: str = "en", video_context: str = "", topic_summary: str = "") -> dict:
+    """Generate a Curiosity-driven hook (Visual Cue + TTS Script) using AI and specific clip topic context."""
     fallback = {
         "visual_cue": "THE SECRET REVEALED" if language == "en" else "RAHASIA TERBONGKAR",
         "tts_hook": "Here is why this specific moment changed everything." if language == "en" else "Inilah alasan kenapa momen ini mengubah segalanya."
@@ -119,33 +123,33 @@ def generate_educational_hook(transcript: str, language: str = "en", video_conte
 
     if language == "id":
         prompt = (
-            "Anda adalah editor YouTube Shorts viral tingkat dunia. Bacalah transkrip klip dan konteks video di bawah ini.\n\n"
+            "Anda adalah editor YouTube Shorts viral tingkat dunia. Bacalah transkrip klip, konteks video, dan rangkuman topik klip di bawah ini.\n\n"
             "Tugas: Buat 'Visual Cue' dan 'TTS Hook' yang MEMAKSA penonton berhenti scrolling (Stop the scroll!).\n"
-            "Strategi: Gunakan 'Information Gap' atau 'Counter-Intuitive Insight'. Jangan berbohong, tapi soroti bagian paling mengejutkan atau berharga.\n\n"
+            "Strategi Utama: Hubungkan langsung dengan 'Topik Klip'. Gunakan 'Information Gap'.\n\n"
             "Visual Cue (Teks di Layar):\n"
             "- 3-6 kata besar, sangat bold.\n"
-            "- Harus spesifik! Sebutkan nama tokoh atau topik unik (contoh: 'TRIK RAHASIA [NAMA]', '[TOPIK] YANG SALAH', 'JANGAN LAKUKAN INI!').\n\n"
+            "- Harus spesifik berdasarkan 'Topik Klip'! (contoh: 'TRIK [TOPIK]', '[NAMA] MEMBONGKAR [SESUATU]', 'SALAH BESAR!').\n\n"
             "TTS Hook (Suara Narasi):\n"
             "- 1 kalimat (8-12 kata) yang membuat penonton harus menonton sampai habis.\n"
-            "- Mulailah dengan kata-kata yang memicu emosi atau rasa penasaran: 'Tahukah Anda...', 'Alasan kenapa...', 'Inilah momen saat...'.\n\n"
-            "DILARANG MERINGKAS. Berikan pertanyaan atau pernyataan yang menggantung.\n\n"
-            f"Konteks Video Asli (Gunakan ini untuk akurasi info):\n{video_context}\n\n"
-            f"Transkrip Klip:\n{transcript}\n\n"
+            "- Mulailah dengan pemicu emosi yang berkaitan dengan rangkuman topik tersebut.\n\n"
+            f"Topik Klip (FOKUS UTAMA):\n{topic_summary}\n\n"
+            f"Konteks Video Asli (Latar Belakang):\n{video_context}\n\n"
+            f"Transkrip Klip (Detail Isi):\n{transcript}\n\n"
             "Format JSON: { \"visual_cue\": \"...\", \"tts_hook\": \"...\" }"
         )
     else:
         prompt = (
-            "You are a world-class viral YouTube Shorts editor. Read the clip transcript and video context below.\n\n"
-            "Task: Create a 'Visual Cue' and a 'TTS Hook' that FORCES the viewer to stop scrolling (Information Gap strategy).\n"
-            "Strategy: Reveal a shocking truth, a specific secret, or a counter-intuitive insight found in this clip. Do NOT summarize.\n\n"
+            "You are a world-class viral YouTube Shorts editor. Read the transcript, video context, and clip topic below.\n\n"
+            "Task: Create a 'Visual Cue' and a 'TTS Hook' that FORCES the viewer to stop scrolling (Stop the scroll!).\n"
+            "Primary Strategy: Align perfectly with the provided 'Clip Topic'. Use the 'Information Gap' strategy.\n\n"
             "Visual Cue (On-screen Text):\n"
             "- 3-6 punchy, bold words.\n"
-            "- Be hyper-specific! Use the name of the person or the specific core topic (e.g., '[NAME]\'S BIGGEST MISTAKE', 'THE TRUTH ABOUT [TOPIC]').\n\n"
+            "- Be hyper-specific using keywords from the 'Clip Topic' (e.g., '[TOPIC] REVEALED', 'WHY [NAME] DID THIS', 'THE [TOPIC] TRAP').\n\n"
             "TTS Hook (Narration Script):\n"
-            "- 1 sentence (8-12 words) that creates high stakes or curiosity.\n"
-            "- Start with strong triggers: 'Most people don\'t realize...', 'This is why...', 'The moment everything changed...'.\n\n"
-            f"Original Video Context (Use for accuracy):\n{video_context}\n\n"
-            f"Clip Transcript:\n{transcript}\n\n"
+            "- 1 sentence (8-12 words) that creates high stakes or curiosity specifically about this topic.\n\n"
+            f"Clip Topic (PRIMARY FOCUS):\n{topic_summary}\n\n"
+            f"Original Video Context (Background):\n{video_context}\n\n"
+            f"Clip Transcript (Details):\n{transcript}\n\n"
             "Format JSON: { \"visual_cue\": \"...\", \"tts_hook\": \"...\" }"
         )
 

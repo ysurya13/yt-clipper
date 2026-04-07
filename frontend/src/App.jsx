@@ -38,6 +38,8 @@ function App() {
   const [selectedNiche, setSelectedNiche] = useState('')
   const [newNiche, setNewNiche] = useState({ id: '', user: '', pass: '', file: null })
   const [accountLoading, setAccountLoading] = useState(false)
+  const [editingNicheId, setEditingNicheId] = useState(null)
+  const [nicheRenameValue, setNicheRenameValue] = useState('')
 
   // Instagram Challenge State
   const [igChallengeNiche, setIgChallengeNiche] = useState(null)
@@ -51,6 +53,9 @@ function App() {
 
   // UI State
   const [showAddNiche, setShowAddNiche] = useState(false)
+  const [geminiPrompt, setGeminiPrompt] = useState('')
+  const [geminiPasteText, setGeminiPasteText] = useState('')
+  const [fetchingPrompt, setFetchingPrompt] = useState(false)
 
   const formatTime = (seconds) => {
     const m = Math.floor(seconds / 60)
@@ -428,6 +433,37 @@ function App() {
     }
   }
 
+  const handleRenameNiche = async (oldId) => {
+    if (!nicheRenameValue || nicheRenameValue === oldId) {
+      setEditingNicheId(null)
+      return
+    }
+    
+    // Simple validation
+    const sanitized = nicheRenameValue.toLowerCase().replace(/\s+/g, '-')
+    if (!sanitized) return alert("Invalid niche name.")
+
+    try {
+      const res = await fetch(`http://localhost:8000/api/accounts/${oldId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ new_id: sanitized })
+      })
+      if (res.ok) {
+        setEditingNicheId(null)
+        fetchAccounts()
+        // If the renamed niche was selected, update the selection
+        if (selectedNiche === oldId) setSelectedNiche(sanitized)
+        alert(`Niche renamed to ${sanitized}`)
+      } else {
+        const data = await res.json()
+        alert('Rename failed: ' + data.detail)
+      }
+    } catch (err) {
+      alert('Error: ' + err)
+    }
+  }
+
   const handleDeleteAccount = async (id) => {
     if (!confirm(`Are you sure you want to delete the niche "${id}"? This will erase all connected tokens and .env entries.`)) return
     try {
@@ -456,7 +492,7 @@ function App() {
   }, [view])
 
   const handleAnalyze = async (e) => {
-    e.preventDefault()
+    if (e) e.preventDefault()
     setPhase('analyzing')
     setMessage('Locating high-engagement moments internally (may take 10s)...')
     try {
@@ -475,6 +511,52 @@ function App() {
     } catch (err) {
       setPhase('error')
       setMessage(err.message || 'Failed to connect to backend server.')
+    }
+  }
+
+  const handleGeminiInit = async () => {
+    if (!url) return alert("Please enter a YouTube link first.")
+    setFetchingPrompt(true)
+    try {
+      const res = await fetch(`http://localhost:8000/api/gemini/prompt?link=${encodeURIComponent(url)}`)
+      const data = await res.json()
+      if (res.ok) {
+        setGeminiPrompt(data.prompt)
+        setPhase('gemini_prompt')
+      } else {
+        alert(data.detail)
+      }
+    } catch (err) {
+      alert("Error generating prompt: " + err)
+    } finally {
+      setFetchingPrompt(false)
+    }
+  }
+
+  const handleGeminiParse = async () => {
+    if (!geminiPasteText) return alert("Please paste Gemini's JSON response first.")
+    setPhase('analyzing')
+    setMessage('Interpreting Gemini strategic data...')
+    try {
+      const res = await fetch('http://localhost:8000/api/gemini/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: geminiPasteText })
+      })
+      const data = await res.json()
+      if (res.ok) {
+        setAvailableSegments(data.segments)
+        setIsFallback(true)
+        setFallbackType('Gemini Strategy')
+        setSelectedIndices(new Set(data.segments.map((_, i) => i)))
+        setPhase('select')
+      } else {
+        setPhase('gemini_prompt')
+        alert("Parse Failed: " + data.detail)
+      }
+    } catch (err) {
+      setPhase('gemini_prompt')
+      alert("Network Error: " + err)
     }
   }
 
@@ -636,13 +718,20 @@ function App() {
                     <p className="text-xs text-muted mt-2">Themes control styles, crop mode, and voice settings. Manage them in the Customization tab.</p>
                   </div>
 
-                  {phase === 'input' && <button type="submit" className="generate-btn"><ChevronRight size={20} /> Scan For Heatmap</button>}
+                  {phase === 'input' && (
+                    <div className="flex gap-2">
+                       <button type="submit" className="generate-btn flex-1"><ChevronRight size={20} /> Heatmap Scan</button>
+                       <button type="button" onClick={handleGeminiInit} disabled={fetchingPrompt} className="generate-btn flex-1 bg-secondary">
+                          {fetchingPrompt ? <Loader className="spinner" size={20} /> : <Cpu size={20} />} Gemini AI
+                       </button>
+                    </div>
+                  )}
                   {phase === 'analyzing' && <button type="button" disabled className="generate-btn"><Loader className="spinner" size={20} /> Analyzing Source...</button>}
                   {phase === 'select' && <button type="button" onClick={handleProcess} className="generate-btn" disabled={selectedIndices.size === 0}><Play size={20} fill="currentColor" /> Generate {selectedIndices.size} Clip(s)</button>}
                   {phase === 'processing' && <button type="button" disabled className="generate-btn"><Loader className="spinner" size={20} /> Generating Batch...</button>}
 
-                  {(phase === 'error' || phase === 'completed') && (
-                    <button type="button" onClick={() => { setPhase('input'); setAvailableSegments([]); setGeneratedClips([]) }} className="generate-btn bg-error">
+                  {(phase === 'error' || phase === 'completed' || phase === 'gemini_prompt') && (
+                    <button type="button" onClick={() => { setPhase('input'); setAvailableSegments([]); setGeneratedClips([]); setGeminiPasteText(''); }} className="generate-btn bg-error">
                       Reset & Start Over
                     </button>
                   )}
@@ -672,6 +761,47 @@ function App() {
                     <XCircle size={64} className="mb-4 opacity-80" />
                     <h3 className="mb-2">Request Failed</h3>
                     <p>{message}</p>
+                  </div>
+                )}
+
+                {phase === 'gemini_prompt' && (
+                  <div className="w-full flex flex-col gap-6 animate-fade-in">
+                    <div className="p-6 rounded-2xl bg-primary/5 border border-primary/20 backdrop-blur-sm">
+                       <h3 className="flex items-center gap-2 mb-3 text-primary"><Info size={20} /> Step 1: Copy Strategic Prompt</h3>
+                       <p className="text-sm text-muted mb-4">Copy this prompt and paste it into <a href="https://gemini.google.com" target="_blank" className="text-primary underline">Google Gemini</a>. It includes the video URL and engagement data.</p>
+                       <div className="relative group">
+                          <textarea 
+                             readOnly 
+                             value={geminiPrompt} 
+                             className="w-full h-40 p-4 rounded-xl bg-black/20 border border-white/10 text-xs font-mono resize-none focus:outline-none"
+                          />
+                          <button 
+                             onClick={() => { navigator.clipboard.writeText(geminiPrompt); alert('Prompt copied to clipboard!') }}
+                             className="absolute bottom-4 right-4 p-2 rounded-lg bg-primary text-white hover:scale-105 transition-transform"
+                          >
+                             <Save size={18} /> Copy Prompt
+                          </button>
+                       </div>
+                    </div>
+
+                    <div className="p-6 rounded-2xl bg-white/5 border border-white/10">
+                       <h3 className="flex items-center gap-2 mb-3"><Edit3 size={20} /> Step 2: Paste Gemini Response</h3>
+                       <p className="text-sm text-muted mb-4">Copy the JSON block returned by Gemini and paste it here.</p>
+                       <textarea 
+                          placeholder="Paste Gemini's JSON response here..."
+                          value={geminiPasteText}
+                          onChange={(e) => setGeminiPasteText(e.target.value)}
+                          className="w-full h-48 p-4 rounded-xl bg-black/40 border border-white/20 text-xs font-mono focus:border-primary transition-colors resize-none"
+                       />
+                       <div className="flex gap-3 mt-6">
+                          <button onClick={handleGeminiParse} className="generate-btn flex-1 m-0">
+                             <CheckCircle size={20} /> Analyze Pasted Data
+                          </button>
+                          <button onClick={handleAnalyze} className="generate-btn flex-1 bg-white/10 hover:bg-white/20 text-white m-0">
+                             <RefreshCw size={18} /> Fallback to Scan
+                          </button>
+                       </div>
+                    </div>
                   </div>
                 )}
 
@@ -1390,7 +1520,31 @@ function App() {
                   <div key={acc.management_id} className="account-card group">
                     <div className="account-card-header">
                       <div>
-                        <div className="niche-badge mb-3">{acc.management_id}</div>
+                        {editingNicheId === acc.management_id ? (
+                          <div className="flex items-center gap-2 mb-3">
+                            <input 
+                              type="text"
+                              className="glass-input py-1 px-2 text-xs w-32"
+                              value={nicheRenameValue}
+                              autoFocus
+                              onChange={(e) => setNicheRenameValue(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
+                              onBlur={() => handleRenameNiche(acc.management_id)}
+                              onKeyDown={(e) => e.key === 'Enter' && handleRenameNiche(acc.management_id)}
+                            />
+                            <button onClick={() => handleRenameNiche(acc.management_id)} className="text-success"><CheckCircle size={14}/></button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2 mb-3">
+                            <div className="niche-badge">{acc.management_id}</div>
+                            <button 
+                              onClick={() => { setEditingNicheId(acc.management_id); setNicheRenameValue(acc.management_id); }}
+                              className="p-1 text-muted hover:text-primary transition-colors rounded-md hover:bg-white/5"
+                              title="Rename Niche"
+                            >
+                              <Edit3 size={14} />
+                            </button>
+                          </div>
+                        )}
                         <h3 className="text-xl font-bold tracking-tight">
                           {acc.management_id.charAt(0).toUpperCase() + acc.management_id.slice(1)} Channel
                         </h3>

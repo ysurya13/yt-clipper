@@ -224,6 +224,24 @@ def delete_account_set(management_id):
     conn.commit()
     conn.close()
 
+def update_account_set_id(old_id, new_id):
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path)
+    cursor = conn.cursor()
+    try:
+        # Update account_sets (primary key)
+        cursor.execute('UPDATE account_sets SET management_id = ? WHERE management_id = ?', (new_id, old_id))
+        # Update clips_history
+        cursor.execute('UPDATE clips_history SET management_id = ? WHERE management_id = ?', (new_id, old_id))
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"DB Error renaming niche: {e}")
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Theme Management
 # ─────────────────────────────────────────────────────────────────────────────

@@ -108,3 +108,73 @@ class AccountManager:
         # 3. Delete from DB
         delete_account_set(management_id)
         return True
+
+    @staticmethod
+    def rename_niche(old_id, new_id):
+        """
+        Rename niche: updates DB, moves files, and updates .env.
+        """
+        from .history_db import get_account_set, update_account_set_id, add_account_set
+        
+        account = get_account_set(old_id)
+        if not account:
+            raise Exception("Niche not found.")
+            
+        # 1. Update Associated Files
+        # Client Secret
+        updated_secret_path = account['yt_client_secret_path']
+        if account['yt_client_secret_path']:
+            old_secret = TOKEN_DIR / account['yt_client_secret_path']
+            new_secret_name = f"{new_id}_client_secret.json"
+            new_secret = TOKEN_DIR / new_secret_name
+            if old_secret.exists():
+                os.rename(old_secret, new_secret)
+            updated_secret_path = new_secret_name
+            
+        # Token
+        updated_token_path = account['yt_token_path']
+        if account['yt_token_path']:
+            old_token = TOKEN_DIR / account['yt_token_path']
+            new_token_name = f"{new_id}_token.json"
+            new_token = TOKEN_DIR / new_token_name
+            if old_token.exists():
+                os.rename(old_token, new_token)
+            updated_token_path = new_token_name
+        
+        # Instagram Session
+        old_ig_session = TOKEN_DIR / f"{old_id}_instagram_session.json"
+        new_ig_session = TOKEN_DIR / f"{new_id}_instagram_session.json"
+        if old_ig_session.exists():
+            os.rename(old_ig_session, new_ig_session)
+            
+        # 2. Update .env
+        u_var_old = f"IG_VAR_{old_id.upper()}_USER"
+        p_var_old = f"IG_VAR_{old_id.upper()}_PASS"
+        u_var_new = f"IG_VAR_{new_id.upper()}_USER"
+        p_var_new = f"IG_VAR_{new_id.upper()}_PASS"
+        
+        # Reload env to get latest values
+        load_dotenv(str(ENV_PATH), override=True)
+        ig_user = os.getenv(u_var_old)
+        ig_pass = os.getenv(p_var_old)
+        
+        if ig_user:
+            set_key(str(ENV_PATH), u_var_new, ig_user)
+            unset_key(str(ENV_PATH), u_var_old)
+        if ig_pass:
+            set_key(str(ENV_PATH), p_var_new, ig_pass)
+            unset_key(str(ENV_PATH), p_var_old)
+            
+        # 3. Update Database (ID renaming across tables)
+        update_account_set_id(old_id, new_id)
+        
+        # 4. Final metadata update for the new record
+        add_account_set(
+            management_id=new_id,
+            yt_client_secret_path=updated_secret_path,
+            yt_token_path=updated_token_path,
+            ig_username_var=u_var_new,
+            ig_password_var=p_var_new
+        )
+        
+        return True
