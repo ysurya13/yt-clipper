@@ -87,6 +87,10 @@ class VideoSegment(BaseModel):
     duration: float
     score: float
     topic_summary: Optional[str] = None
+    hook_text: Optional[str] = None
+    hook_tts: Optional[str] = None
+    title: Optional[str] = None
+    caption: Optional[str] = None
 
 class ProcessRequest(BaseModel):
     link: str
@@ -150,7 +154,11 @@ def process_segments_background(task_id: str, req: ProcessRequest):
                 "start": segment.start, 
                 "duration": segment.duration, 
                 "score": segment.score,
-                "topic_summary": segment.topic_summary
+                "topic_summary": segment.topic_summary,
+                "hook_text": segment.hook_text,
+                "hook_tts": segment.hook_tts,
+                "title": segment.title,
+                "caption": segment.caption
             }
             
             # Use specific topic summary via the new explicit topic_summary parameter
@@ -158,13 +166,13 @@ def process_segments_background(task_id: str, req: ProcessRequest):
             
             try:
                 result = proses_satu_clip(
-                    video_id, item, clip_index, total_duration, 
+                    video_id, item, idx, total_duration, 
                     theme_config, video_context, topic_summary
                 )
                 
                 if isinstance(result, tuple) and result[0]:
                     meta = result[1] or {}
-                    filename = meta.get("filename", f"clip_{clip_index}.mp4")
+                    filename = meta.get("filename", f"clip_{idx}.mp4")
                     generated_clips.append({
                         "video": f"/clips/{filename}",
                         "title": meta.get("title", f"Clip {idx}"),
@@ -256,13 +264,13 @@ async def start_processing(req: ProcessRequest, background_tasks: BackgroundTask
     return {"task_id": task_id}
 
 @app.get("/api/gemini/prompt")
-async def get_gemini_prompt_endpoint(link: str):
+async def get_gemini_prompt_endpoint(link: str, language: str = "en"):
     video_id = extract_video_id(link)
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube link")
     
     # 1. Try to get heatmap to assist Gemini
-    heatmap = get_heatmap_data(video_id, min_score=0.10) # Lower score to give more context
+    heatmap = get_heatmap_data(video_id, min_score=0.10)
     heatmap_str = ""
     if heatmap:
         heatmap_str = "For context, here are the replay/heatmap spikes (highest engagement points):\n"
@@ -270,18 +278,57 @@ async def get_gemini_prompt_endpoint(link: str):
              heatmap_str += f"- Peak at {int(h['start'])}s with engagement score {round(h['score'], 2)}\n"
         heatmap_str += "\n"
 
+    # 2. Build language directive
+    if language == "id":
+        language_directive = (
+            "Language Requirement:\n"
+            "The content creator targets an INDONESIAN-speaking audience. "
+            "ALL text fields in the JSON output (topic_summary, hook_text, hook_tts, title, caption) "
+            "MUST be written in natural, conversational Bahasa Indonesia. "
+            "Use viral Indonesian slang and trending expressions where appropriate "
+            "(e.g., 'gila sih', 'auto', 'gaskeun', 'emang beneran?'). "
+            "Hashtags in the caption should mix Indonesian (#shorts #viral #fyp) "
+            "and English trending tags where relevant.\n\n"
+        )
+    else:
+        language_directive = (
+            "Language Requirement:\n"
+            "ALL text fields in the JSON output (topic_summary, hook_text, hook_tts, title, caption) "
+            "MUST be written in English.\n\n"
+        )
+
     prompt = (
-        "You are a viral YouTube Shorts and TikTok strategist. I want to clip this video into viral segments.\n"
-        f"Video URL: {link}\n\n"
+        "Role: You are a Senior Viral Growth Strategist and Content Editor specializing in high-retention "
+        "YouTube Shorts, TikToks, and Instagram Reels. Your expertise lies in identifying \"high-signal\" "
+        "moments that trigger algorithm recommendations through psychological hooks and retention-focused pacing.\n\n"
+        f"Video: {link}\n\n"
         f"{heatmap_str}"
-        "Task:\n"
-        "1. Identify 5-10 interesting, educational, or highly engaging segments (30-90s each).\n"
-        "2. Ensure each segment has a strong 'hook' at the start and a satisfying conclusion.\n"
-        "3. Provide the results in ONLY a raw JSON array of objects. DO NOT add conversational text.\n"
-        "4. Keys for each object: 'start' (timestamp in MM:SS or seconds), 'duration' (seconds), 'score' (0-1.0), 'topic_summary' (short text).\n\n"
-        "Example Format:\n"
+        "Context: I am providing a video for analysis. Your goal is to extract the most \"clippable\" segments "
+        "that have the highest probability of going viral based on emotional resonance, educational value, or controversial takes.\n\n"
+        "Selection Criteria:\n"
+        "* Segment Length: Strictly between 30 and 90 seconds.\n"
+        "* The Hook: Must occur within the first 3 seconds. It must be a pattern interrupt.\n"
+        "* Cohesion: Each clip must be a self-contained story or thought (no mid-sentence cuts).\n"
+        "* Viral Score: Rank clips based on \"shareability\" and \"average view duration\" potential.\n\n"
+        f"Task: Analyze the video at the following URL: {link} "
+        "Extract 5-10 segments and format them according to the strict JSON specifications below.\n\n"
+        f"{language_directive}"
+        "Constraints:\n"
+        "1. Output Format: Return ONLY a valid, minified JSON array of objects.\n"
+        "2. Zero Prose: No introductory text, no \"Here is your JSON,\" and no concluding remarks.\n"
+        "3. Data Integrity: Ensure timestamps correspond accurately to the video content.\n\n"
+        "JSON Schema:\n"
         "[\n"
-        "  {\"start\": \"01:23\", \"duration\": 45, \"score\": 0.95, \"topic_summary\": \"The shocking truth about...\"}\n"
+        "  {\n"
+        "    \"start\": \"MM:SS\",\n"
+        "    \"duration\": \"Integer (seconds)\",\n"
+        "    \"score\": \"Float (0.0-1.0)\",\n"
+        "    \"topic_summary\": \"String\",\n"
+        "    \"hook_text\": \"String (3-6 words, UPPERCASE)\",\n"
+        "    \"hook_tts\": \"String (1 punchy narrative sentence)\",\n"
+        "    \"title\": \"String (High-CTR, Clickbait style)\",\n"
+        "    \"caption\": \"String (Engaging text + 3-5 trending hashtags)\"\n"
+        "  }\n"
         "]"
     )
     return {"prompt": prompt}
@@ -333,7 +380,11 @@ async def parse_gemini_endpoint(data: dict):
                 "start": start,
                 "duration": dur,
                 "score": score,
-                "topic_summary": s.get("topic_summary", "Manual Spike")
+                "topic_summary": s.get("topic_summary", "Manual Spike"),
+                "hook_text": s.get("hook_text", s.get("hook-text")),
+                "hook_tts": s.get("hook_tts", s.get("hook-tts")),
+                "title": s.get("title", s.get("titles")),
+                "caption": s.get("caption", s.get("captions"))
             })
         
         return {"segments": sanitized}

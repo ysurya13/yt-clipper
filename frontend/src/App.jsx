@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw, Plus, Save, Edit3, Cpu, Info, Menu, Filter } from 'lucide-react'
+import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw, Plus, Save, Edit3, Cpu, Info, Menu, Filter, Upload } from 'lucide-react'
 import './index.css'
 
 function App() {
@@ -578,7 +578,16 @@ function App() {
     if (!url) return alert("Please enter a YouTube link first.")
     setFetchingPrompt(true)
     try {
-      const res = await fetch(`http://localhost:8000/api/gemini/prompt?link=${encodeURIComponent(url)}`)
+      // Resolve language from selected theme config
+      const activeTheme = themes.find(t => t.id === selectedThemeId)
+      let hookLang = 'en'
+      if (activeTheme) {
+        try {
+          const cfg = JSON.parse(activeTheme.config_json)
+          hookLang = cfg.hookLanguage || 'en'
+        } catch (_) {}
+      }
+      const res = await fetch(`http://localhost:8000/api/gemini/prompt?link=${encodeURIComponent(url)}&language=${hookLang}`)
       const data = await res.json()
       if (res.ok) {
         setGeminiPrompt(data.prompt)
@@ -825,41 +834,83 @@ function App() {
                 )}
 
                 {phase === 'gemini_prompt' && (
-                  <div className="w-full flex flex-col gap-6 animate-fade-in">
-                    <div className="p-6 rounded-2xl bg-primary/5 border border-primary/20 backdrop-blur-sm">
-                       <h3 className="flex items-center gap-2 mb-3 text-primary"><Info size={20} /> Step 1: Copy Strategic Prompt</h3>
-                       <p className="text-sm text-muted mb-4">Copy this prompt and paste it into <a href="https://gemini.google.com" target="_blank" className="text-primary underline">Google Gemini</a>. It includes the video URL and engagement data.</p>
-                       <div className="relative group">
+                  <div className="w-full flex flex-col gap-6 animate-fade-in gemini-studio-container">
+                    {/* Step 1: Copy Prompt */}
+                    <div className="gemini-step-card primary-theme">
+                       <div className="step-header">
+                          <div className="step-number">01</div>
+                          <div className="step-content">
+                             <h3 className="flex items-center gap-2 text-primary font-bold"><Info size={20} /> Copy Strategic Prompt</h3>
+                             <p className="text-xs text-muted">Copy this prompt and paste it into <a href="https://gemini.google.com" target="_blank" className="text-primary underline font-medium">Google Gemini</a> to generate viral segments.</p>
+                          </div>
+                       </div>
+                       
+                       <div className="relative group mt-4">
                           <textarea 
                              readOnly 
                              value={geminiPrompt} 
-                             className="w-full h-40 p-4 rounded-xl bg-black/20 border border-white/10 text-xs font-mono resize-none focus:outline-none"
+                             className="gemini-textarea readonly-code font-mono"
                           />
                           <button 
                              onClick={() => { navigator.clipboard.writeText(geminiPrompt); alert('Prompt copied to clipboard!') }}
-                             className="absolute bottom-4 right-4 p-2 rounded-lg bg-primary text-white hover:scale-105 transition-transform"
+                             className="copy-prompt-btn"
                           >
-                             <Save size={18} /> Copy Prompt
+                             <Save size={16} /> Copy Strategic Prompt
                           </button>
                        </div>
                     </div>
 
-                    <div className="p-6 rounded-2xl bg-white/5 border border-white/10">
-                       <h3 className="flex items-center gap-2 mb-3"><Edit3 size={20} /> Step 2: Paste Gemini Response</h3>
-                       <p className="text-sm text-muted mb-4">Copy the JSON block returned by Gemini and paste it here.</p>
-                       <textarea 
-                          placeholder="Paste Gemini's JSON response here..."
-                          value={geminiPasteText}
-                          onChange={(e) => setGeminiPasteText(e.target.value)}
-                          className="w-full h-48 p-4 rounded-xl bg-black/40 border border-white/20 text-xs font-mono focus:border-primary transition-colors resize-none"
-                       />
-                       <div className="flex gap-3 mt-6">
-                          <button onClick={handleGeminiParse} className="generate-btn flex-1 m-0">
-                             <CheckCircle size={20} /> Analyze Pasted Data
-                          </button>
-                          <button onClick={handleAnalyze} className="generate-btn flex-1 bg-white/10 hover:bg-white/20 text-white m-0">
-                             <RefreshCw size={18} /> Fallback to Scan
-                          </button>
+                    {/* Step 2: Paste Response */}
+                    <div className="gemini-step-card">
+                       <div className="step-header">
+                          <div className="step-number">02</div>
+                          <div className="step-content">
+                             <h3 className="flex items-center gap-2 font-bold"><Edit3 size={20} /> Paste Gemini Response</h3>
+                             <p className="text-xs text-muted">Paste the JSON block returned by Gemini here to interpret the metadata.</p>
+                          </div>
+                       </div>
+
+                       <div className="mt-4">
+                          <textarea 
+                             placeholder="Paste Gemini's JSON response here..."
+                             value={geminiPasteText}
+                             onChange={(e) => setGeminiPasteText(e.target.value)}
+                             className="gemini-textarea editable-json font-mono"
+                          />
+                       </div>
+                       
+                       <div className="mt-6 flex flex-col gap-4">
+                          <div className="file-upload-section">
+                             <label className="text-[10px] text-muted font-bold uppercase tracking-widest opacity-60 mb-2 block">Alternative: Load From JSON File</label>
+                             <div className="file-input-wrapper">
+                                <input 
+                                   type="file" 
+                                   id="json-upload"
+                                   accept=".json" 
+                                   onChange={(e) => {
+                                      const file = e.target.files[0];
+                                      if (!file) return;
+                                      const reader = new FileReader();
+                                      reader.onload = (event) => setGeminiPasteText(event.target.result);
+                                      reader.readAsText(file);
+                                   }}
+                                   className="hidden-file-input"
+                                />
+                                <label htmlFor="json-upload" className="custom-file-label">
+                                   <Upload size={14} /> {geminiPasteText ? 'Change File' : 'Choose JSON File'}
+                                </label>
+                                {geminiPasteText && <span className="file-loaded-badge animate-fade-in">Data Loaded</span>}
+                             </div>
+                          </div>
+
+                          <div className="flex gap-3 mt-2">
+                             <button onClick={handleGeminiParse} className="generate-btn flex-1 m-0 shadow-lg hover:shadow-primary/25">
+                                <CheckCircle size={20} /> Analyze & Extract
+                             </button>
+                             <button onClick={handleAnalyze} className="fallback-btn">
+                                <RefreshCw size={16} /> Heatmap Fallback
+                             </button>
+                          </div>
                        </div>
                     </div>
                   </div>

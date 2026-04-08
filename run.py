@@ -7,7 +7,7 @@ import warnings
 sys.stdout.reconfigure(encoding='utf-8')
 warnings.filterwarnings("ignore")
 
-from core.downloader import extract_video_id, get_duration, download_segment
+from core.downloader import extract_video_id, get_duration, download_segment, get_video_context
 from core.logic import get_effective_segments
 from core.processor import process_video_ffmpeg, process_video_dynamic_tracking
 from core.transcriber import generate_subtitle, burn_subtitle
@@ -97,9 +97,17 @@ def proses_satu_clip(video_id, item, index, total_duration, theme_config=None, v
         if add_education_intro:
             from core.educational import generate_educational_hook, generate_intro_video
             if subtitle_generated and transcribed_text.strip():
-                print("  Generating educational hook...")
-                hook_data = generate_educational_hook(transcribed_text, language=hook_language, video_context=video_context, topic_summary=topic_summary)
-                print(f"  Generated hook: '{hook_data}'")
+                # Check if hook info is already in item
+                if item.get("hook_text") and item.get("hook_tts"):
+                    hook_data = {
+                        "visual_cue": item["hook_text"],
+                        "tts_hook": item["hook_tts"]
+                    }
+                    print(f"  Using pre-generated hook: '{hook_data}'")
+                else:
+                    print("  Generating educational hook...")
+                    hook_data = generate_educational_hook(transcribed_text, language=hook_language, video_context=video_context, topic_summary=topic_summary)
+                    print(f"  Generated hook: '{hook_data}'")
                 
                 print("  Generating intro video (from cropped clip)...")
                 # source_video_path is now the cropped_file (vertical)
@@ -133,8 +141,15 @@ def proses_satu_clip(video_id, item, index, total_duration, theme_config=None, v
 
         # Generate AI metadata first so we can name the file after the title
         try:
-            from core.educational import generate_social_media_metadata
-            meta = generate_social_media_metadata(transcribed_text, language=hook_language, video_context=video_context, topic_summary=topic_summary)
+            if item.get("title") and item.get("caption"):
+                meta = {
+                    "title": item["title"],
+                    "caption": item["caption"]
+                }
+                print(f"  Using pre-generated social metadata.")
+            else:
+                from core.educational import generate_social_media_metadata
+                meta = generate_social_media_metadata(transcribed_text, language=hook_language, video_context=video_context, topic_summary=topic_summary)
         except Exception as e:
             print(f"Error generating metadata: {e}")
             meta = {"title": f"Clip {index}", "caption": "#shorts"}
@@ -235,7 +250,9 @@ def main():
             break
 
         topic_summary = item.get("topic_summary", "")
-        if proses_satu_clip(video_id, item, success_count + 1, total_duration, crop_mode, use_subtitle, add_education_intro=add_education_intro, hook_language=hook_language, video_context=video_context, topic_summary=topic_summary):
+        # Wrap crop_mode in a dummy theme dict for the CLI version
+        cli_theme = {"cropMode": crop_mode, "hookLanguage": hook_language, "whisperModel": WHISPER_MODEL}
+        if proses_satu_clip(video_id, item, success_count + 1, total_duration, theme_config=cli_theme, video_context=video_context, topic_summary=topic_summary):
             success_count += 1
 
     print(f"\nFinished processing. {success_count} clip(s) saved to '{OUTPUT_DIR}'.")
