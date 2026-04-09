@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw, Plus, Save, Edit3, Cpu, Info, Menu, Filter, Upload } from 'lucide-react'
+import { Video, Smartphone, Settings, Play, Loader, FileText, CheckCircle, XCircle, ChevronRight, Download, History, Trash2, Calendar, Search, ExternalLink, Clock, X, RefreshCw, Plus, Save, Edit3, Cpu, Info, Menu, Filter, Upload, Copy } from 'lucide-react'
 import './index.css'
 
 function App() {
@@ -1061,24 +1061,35 @@ function App() {
                                     )}
 
                                     {/* Instagram Upload */}
-                                    {status_ig === 'success' ? (
-                                      <div className="tbl-btn tbl-btn-live">
-                                        <CheckCircle size={13} /> IG Ready
-                                      </div>
-                                    ) : (
-                                      <button
-                                        onClick={() => handleInstagramUpload(vidUrl, title, caption)}
-                                        disabled={isUploadingIg}
-                                        className={`tbl-btn ${isFailedIg ? 'tbl-btn-retry' : 'tbl-btn-instagram'}`}
-                                      >
-                                        {isUploadingIg
-                                          ? <><Loader size={13} className="spinner" /> Posting...</>
-                                          : isFailedIg
-                                            ? <>↺ Retry IG</>
-                                            : <><Smartphone size={13} /> Instagram</>
-                                        }
-                                      </button>
-                                    )}
+                                    <button 
+                                      onClick={() => handleInstagramUpload(vidUrl, title, caption)}
+                                      disabled={instagramStatus[vidUrl] === 'uploading' || !selectedNiche}
+                                      className={`btn-action ${
+                                        instagramStatus[vidUrl] === 'success' 
+                                          ? 'bg-green-900/40 border-green-700/50 text-green-400' 
+                                          : 'bg-secondary hover:bg-secondary/80 text-white'
+                                      } ${instagramStatus[vidUrl] === 'uploading' ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                    >
+                                      {instagramStatus[vidUrl] === 'uploading' 
+                                        ? <><Loader size={16} className="spinner" /> Posting...</> 
+                                        : instagramStatus[vidUrl] === 'success'
+                                          ? <><CheckCircle size={16} /> IG Ready (Re-upload)</>
+                                          : instagramStatus[vidUrl] === 'failed' 
+                                            ? <><RefreshCw size={16} /> Retry IG</> 
+                                            : <><Smartphone size={16} /> Instagram</>
+                                      }
+                                    </button>
+                                    <button 
+                                      onClick={() => {
+                                        const text = `${title}\n\n${caption}`;
+                                        navigator.clipboard.writeText(text);
+                                        alert('Details copied to clipboard!');
+                                      }}
+                                      className="btn-action bg-gray-800/40 border-gray-700/50 text-gray-300 hover:bg-gray-800/60"
+                                      title="Copy Title & Caption"
+                                    >
+                                      <Copy size={16} />
+                                    </button>
                                   </div>
                                 </td>
                               </tr>
@@ -1619,24 +1630,26 @@ function App() {
                               )}
 
                               {/* Instagram Upload (History) */}
-                              {(instagramStatus[vidUrl] === 'success' || item.upload_link_ig) ? (
-                                <div className="tbl-btn tbl-btn-live">
-                                  <CheckCircle size={13} /> IG Ready
-                                </div>
-                              ) : (
-                                <button
-                                  onClick={() => handleInstagramUpload(vidUrl, item.title, item.caption)}
-                                  disabled={instagramStatus[vidUrl] === 'uploading'}
-                                  className={`tbl-btn ${instagramStatus[vidUrl] === 'failed' ? 'tbl-btn-retry' : 'tbl-btn-instagram'}`}
-                                >
-                                  {instagramStatus[vidUrl] === 'uploading'
-                                    ? <><Loader size={13} className="spinner" /> Posting...</>
+                              <button
+                                onClick={() => handleInstagramUpload(vidUrl, item.title, item.caption)}
+                                disabled={instagramStatus[vidUrl] === 'uploading' || !selectedNiche}
+                                className={`tbl-btn ${
+                                  (instagramStatus[vidUrl] === 'success' || item.upload_link_ig) 
+                                    ? 'bg-green-900/40 border-green-700/50 text-green-400' 
+                                    : instagramStatus[vidUrl] === 'failed' 
+                                      ? 'bg-red-900/40 border-red-700/50 text-red-200' 
+                                      : 'tbl-btn-ig'
+                                } w-full mt-1`}
+                              >
+                                {instagramStatus[vidUrl] === 'uploading'
+                                  ? <><Loader size={13} className="spinner" /> Posting...</>
+                                  : (instagramStatus[vidUrl] === 'success' || item.upload_link_ig)
+                                    ? <><CheckCircle size={13} /> IG Ready (Retry)</>
                                     : instagramStatus[vidUrl] === 'failed'
                                       ? <>↺ Retry IG</>
                                       : <><Smartphone size={13} /> Instagram</>
-                                  }
-                                </button>
-                              )}
+                                }
+                              </button>
 
                               <div className="flex gap-2 w-full mt-1">
                                 <button
@@ -1644,6 +1657,17 @@ function App() {
                                   className="tbl-btn tbl-btn-download flex-1"
                                 >
                                   <Download size={13} />
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    const text = `${item.title}\n\n${item.caption}`;
+                                    navigator.clipboard.writeText(text);
+                                    alert('Details copied to clipboard!');
+                                  }}
+                                  className="tbl-btn tbl-btn-upload flex-1"
+                                  title="Copy Title & Caption"
+                                >
+                                  <Copy size={13} />
                                 </button>
                                 <button
                                   onClick={() => handleDeleteHistory(item.id)}
